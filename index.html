@@ -1,0 +1,2203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f5f0">
+<meta name="description" content="Play Toppl, a wooden tower stacking game.">
+<title>Toppl — Play the Tower</title>
+<style>
+  :root {
+    color-scheme: light;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #252520;
+    background: #f6f5f0;
+    --muted: #615f56;
+    --line: #d9d6ca;
+    --paper: #fcfbf7;
+    --ink: #252520;
+    --green: #344535;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; min-width: 280px; }
+  button { color: inherit; font: inherit; cursor: pointer; }
+  button:disabled { cursor: default; opacity: .57; }
+  button:focus-visible, canvas:focus-visible, a:focus-visible, input:focus-visible {
+    outline: 2px solid #8b4c28;
+    outline-offset: 3px;
+  }
+  p, h1, h2 { margin: 0; }
+  [hidden] { display: none !important; }
+  .icon { display: inline-block; flex: none; width: 17px; height: 17px; vertical-align: middle; }
+  .game-layout { min-height: 100svh; }
+  .game-controls, .splitter { display: none; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: clamp(12px, 2vw, 28px); padding: clamp(12px, 2svh, 20px) clamp(14px, 3vw, 36px); border-bottom: 1px solid var(--line); }
+  .splitter { position: relative; cursor: col-resize; touch-action: none; background: transparent; border-inline: 1px solid #dedbd0; }
+  .splitter::after { content: ""; position: absolute; inset: 50% 0 auto; margin: auto; width: 3px; height: 28px; transform: translateY(-50%); border-radius: 2px; background: #9b988a; }
+  .splitter:hover, .splitter[data-dragging] { background: transparent; }
+  .splitter:focus-visible { outline: 0; }
+  .game-layout.is-resizing { user-select: none; }
+  .brand-group, .header-actions, .game-toolbar, .modes,
+  .stage-indicators, .stability, .view-actions,
+  .dialog-head, .dialog-actions { display: flex; align-items: center; }
+  .brand-group { flex: 1 1 0; min-width: 0; gap: 12px; align-items: baseline; align-items: last baseline; }
+  .brand { color: var(--ink); text-decoration: none; font-size: clamp(29px, 3vw, 38px); font-weight: 850; line-height: 1; letter-spacing: -.065em; }
+  .brand-dot { color: #000; }
+  .tagline { color: #66635e; font-size: 13px; line-height: 1.3; white-space: nowrap; }
+  .header-actions { flex: 1 1 0; justify-content: flex-end; gap: 8px; margin-left: auto; }
+  .pill { color: var(--muted); font-size: 12px; white-space: nowrap; margin-right: 6px; }
+  .icon-button, .text-button, .secondary, .primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--paper);
+    font-size: 13px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .icon-button { width: 36px; padding: 0; }
+  .icon-button:hover, .text-button:hover, .secondary:hover { background: #ebe9df; }
+  .primary { min-height: 39px; padding: 0 14px; border-color: var(--green); background: var(--green); color: #fff; }
+  .primary:hover { background: #283729; }
+  .game-toolbar { flex: 1 1 0; justify-content: center; gap: clamp(12px, 2vw, 24px); min-width: 0; }
+  .modes { gap: 16px; min-width: 0; }
+  .mode {
+    padding: 0 1px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--muted);
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .mode:hover, .mode[aria-pressed="true"] { color: var(--ink); }
+  .mode[aria-pressed="true"] { border-bottom-color: var(--green); font-weight: 700; }
+  .daily-mode { display: grid; align-content: center; gap: 1px; }
+  .daily-mode small { color: var(--muted); font-size: 10px; font-weight: 500; }
+  .restart { background: transparent; }
+  .arena { display: flex; flex-direction: column; min-width: 0; min-height: 100svh; overflow: hidden; container-type: inline-size; }
+  .stage { position: relative; flex: 1; min-height: min(330px, 65svh); isolation: isolate; overflow: hidden; background: #e8e8de; }
+  #tower { position: absolute; inset: 0; display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  #tower:active { cursor: grabbing; }
+  #tower:focus, #tower:focus-visible { outline: 0; }
+  .stage-top { position: absolute; inset: 12px 12px auto; display: flex; justify-content: space-between; pointer-events: none; }
+  .stage-indicators { align-self: start; flex-wrap: wrap; gap: 7px 12px; }
+  .local-turn { font-size: 12px; font-weight: 650; }
+  .stability { gap: 7px; align-self: start; padding: 5px 0 5px 3px; color: #425341; font-size: 12px; font-weight: 650; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .stability[data-state="warning"] { color: #835023; }
+  .stability[data-state="danger"] { color: #a53c31; }
+  .view-actions { flex-direction: column; align-items: flex-end; gap: 5px; pointer-events: auto; }
+  .zoom-actions { display: flex; gap: 4px; }
+  .view-actions .icon-button { width: 32px; min-height: 32px; background: #f5f4ec; }
+  .view-actions .icon-button:hover { background: #fff; }
+  .view-actions .icon { width: 15px; height: 15px; }
+  #center:focus-visible { outline: 0; }
+  .orbit-hint { display: none; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  .end-screen { position: absolute; z-index: 2; inset: 0; background: #e8e8deb0; display: grid; place-items: center; padding: 20px 12px; overflow: hidden; }
+  .end-screen.daily-result { background: transparent; }
+  .end-screen.daily-result::before { content: ""; position: absolute; inset: 0; background: #f6f5f078; backdrop-filter: blur(.8px); pointer-events: none; }
+  .end-screen.daily-result::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 58% 32% at 50% 43%, #2f2e241c 0%, #2f2e240f 42%, transparent 72%); pointer-events: none; }
+  .end-card { position: relative; z-index: 1; width: min(100%, 410px); text-align: center; background: #fcfbf7; border: 1px solid var(--line); border-radius: 7px; padding: 28px 22px; transform: translateY(-6vh); }
+  .end-card h2, .dialog-head h2 { font-size: 27px; letter-spacing: -.035em; }
+  .end-card p { margin: 10px 0 20px; font-size: 15px; line-height: 1.5; color: var(--muted); }
+  .end-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
+  .replay-controls {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid #d8d4c7;
+    border-radius: 7px;
+    background: #fcfbf7e8;
+  }
+  .replay-controls input[type="range"] {
+    width: 100%;
+    accent-color: var(--green);
+  }
+  .replay-time {
+    min-width: 42px;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  dialog { width: min(415px, calc(100% - 28px)); border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); padding: 16px; }
+  dialog::backdrop { background: #25252065; }
+  dialog.help-dialog[open] { animation: help-in .18s ease-out both; }
+  dialog.help-dialog.is-closing { animation: help-out .16s ease-in both; }
+  @keyframes help-in {
+    from { opacity: 0; transform: translateY(-22px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes help-out {
+    from { opacity: 1; transform: translateY(0); }
+    to { opacity: 0; transform: translateY(-22px); }
+  }
+  .dialog-head { justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  dialog p, dialog li { color: var(--muted); font-size: 13px; line-height: 1.55; }
+  dialog ol { padding-left: 19px; margin: 0 0 10px; }
+  dialog li + li { margin-top: 6px; }
+  .dialog-actions { flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+  .dialog-actions:not(:empty) { margin-top: 14px; }
+  .player-setup { display: grid; gap: 12px; }
+  .player-number { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 650; }
+  .player-number input { width: 92px; min-height: 36px; border: 1px solid var(--line); border-radius: 5px; padding: 0 8px; background: var(--paper); color: var(--ink); font: inherit; }
+  .player-setup .primary { justify-self: end; }
+  @container (max-width: 440px) {
+    .modes { gap: 11px; }
+    .mode { font-size: 12px; }
+    .restart { width: 31px; min-height: 31px; padding: 0; }
+    .restart span { display: none; }
+  }
+  @media (max-width: 1050px) {
+    .topbar { flex-wrap: wrap; }
+    .game-toolbar { order: 3; flex-basis: 100%; justify-content: space-between; }
+    .header-actions { gap: 4px; }
+    .header-actions .text-button, .header-actions .icon-button, .restart { width: 31px; min-height: 31px; padding: 0; }
+    .header-actions .text-button span, .restart span { display: none; }
+  }
+  @media (max-width: 740px) {
+    .topbar { gap: 8px; padding: 10px 12px 8px; }
+    .brand-group { gap: 8px; }
+    .tagline { max-width: 96px; font-size: 11px; }
+    .game-toolbar { min-height: 35px; }
+    .modes { gap: 11px; }
+    .mode { font-size: 12px; }
+    .arena { flex: 1; }
+    .stage-top { inset: 7px 7px auto; }
+    .replay-controls { grid-template-columns: 34px minmax(0, 1fr) auto; }
+    .replay-controls .text-button { grid-column: 1 / -1; justify-self: end; }
+  }
+</style>
+</head>
+<body>
+<div class="game-layout" id="game-layout">
+  <div class="game-controls" id="game-controls"></div>
+
+  <div class="splitter" id="splitter" role="separator" tabindex="0" aria-label="Resize panes" aria-orientation="vertical" aria-controls="game-controls" aria-valuenow="50" title="Drag to resize the panes"></div>
+
+  <main class="arena" aria-label="Tower arena">
+    <header class="topbar">
+      <div class="brand-group">
+        <h1><a class="brand" href="./index.html" aria-label="Toppl home">toppl<span class="brand-dot">.</span></a></h1>
+        <p class="tagline">the ultimate online jenga game</p>
+      </div>
+      <div class="game-toolbar">
+        <nav class="modes" aria-label="Game modes">
+          <button class="mode" type="button" data-mode="solo" aria-pressed="true">Solo Endless</button>
+          <button class="mode" type="button" data-mode="local" aria-pressed="false">Pass &amp; Play</button>
+          <button class="mode daily-mode" type="button" data-mode="daily" aria-pressed="false" title="One attempt per day"><span>Daily Tower</span><small id="daily-moves" hidden></small></button>
+        </nav>
+      </div>
+      <div class="header-actions">
+        <span class="pill" id="streak" title="Finish a game every day to build your streak"><span id="streak-value">0 day streak</span></span>
+        <button class="icon-button" id="sound" type="button" aria-label="Mute sound" aria-pressed="false"><canvas class="icon" data-icon="volume" aria-hidden="true"></canvas></button>
+        <button class="text-button" id="help" type="button" aria-label="How to play"><canvas class="icon" data-icon="help" aria-hidden="true"></canvas><span>How to play</span></button>
+      </div>
+    </header>
+    <div class="stage">
+      <canvas id="tower" tabindex="0" aria-label="Interactive tower. Drag a block below the top three layers, then carry it up. Click the block above the tower to drop it. Enter operates the block with the keyboard."></canvas>
+      <div class="stage-top">
+        <div class="stage-indicators">
+          <div class="stability" id="stability" data-state="stable" hidden><span class="status-dot"></span><span id="stability-value">Stable</span></div>
+          <span class="local-turn" id="local-turn" hidden></span>
+        </div>
+        <div class="view-actions">
+          <div class="zoom-actions">
+            <button class="icon-button" id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out"><canvas class="icon" data-icon="minus" aria-hidden="true"></canvas></button>
+            <button class="icon-button" id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in"><canvas class="icon" data-icon="plus" aria-hidden="true"></canvas></button>
+            <button class="icon-button" id="center" type="button" aria-label="Center view" title="Center view"><canvas class="icon" data-icon="center" aria-hidden="true"></canvas></button>
+            <button class="icon-button restart" id="restart" type="button" aria-label="Restart game" title="Restart game"><canvas class="icon" data-icon="restart" aria-hidden="true"></canvas></button>
+          </div>
+        </div>
+      </div>
+      <span class="orbit-hint" id="orbit-hint" aria-hidden="true">Drag empty space to orbit</span>
+      <span class="sr-only" id="game-status" role="status"></span>
+      <div class="replay-controls" id="replay-controls" hidden>
+        <button class="icon-button" type="button" id="replay-toggle" aria-label="Pause replay" title="Pause replay"><canvas class="icon" data-icon="pause" aria-hidden="true"></canvas></button>
+        <input id="replay-scrubber" type="range" min="0" max="0" step="1" value="0" aria-label="Replay timeline">
+        <span class="replay-time" id="replay-time">0:00</span>
+        <button class="text-button" type="button" id="replay-exit">Back to result</button>
+      </div>
+      <div class="end-screen" id="end-screen" hidden>
+        <div class="end-card">
+          <h2 id="end-title" tabindex="-1">Tower down!</h2>
+          <p id="end-detail"></p>
+          <div class="end-actions">
+            <button class="secondary" type="button" id="daily-replay" hidden>Watch replay</button>
+            <button class="primary" type="button" id="rematch">Play again</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon-button" id="close-dialog" type="button" aria-label="Close dialog"><canvas class="icon" data-icon="close" aria-hidden="true"></canvas></button></div>
+  <div id="dialog-copy"></div>
+  <div class="dialog-actions" id="dialog-actions"></div>
+</dialog>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const canvas = byId('tower');
+const ctx = canvas.getContext('2d');
+const layout = byId('game-layout');
+const splitter = byId('splitter');
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const now = () => performance.now();
+const LAYERS = 12;
+const MIN_FRAMED_LAYERS = 18;
+const LOCKED_LAYERS = 3;
+const WIDTH = 1;
+const LENGTH = 3 * WIDTH;
+const BLOCK_HEIGHT = .73 * WIDTH;
+const RISE = BLOCK_HEIGHT;
+const EDGE = .018;
+const DRAG_THRESHOLD = 4;
+const MAX_PLACEMENT_DRAG = .34;
+const MAX_ALIGNMENT_OFFSET = .21;
+const PULL_DISTANCE = LENGTH - EDGE;
+const DROP_ACCELERATION = 35;
+const START_ANGLE = 0.62;
+const RESET_TOWER_SEED = 'first-tower';
+const ZOOM_MIN = .62;
+const ZOOM_MAX = 1.62;
+const woodTones = [
+  [220, 184, 139],
+  [225, 191, 146],
+  [215, 178, 132],
+  [228, 194, 150]
+];
+
+const paths = {
+  volume: 'M3 9H7L12 5V19L7 15H3Z M15 9C17 10 17 14 15 15 M18 6C22 9 22 15 18 18',
+  mute: 'M3 9H7L12 5V19L7 15H3Z M16 9 22 15 M22 9 16 15',
+  help: 'M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12 M9 9C9 5 17 6 15 10 14 12 12 12 12 14 M12 17H12.1',
+  restart: 'M20 8A8 8 0 1 0 20 16 M20 3V8H15',
+  minus: 'M5 12H19',
+  plus: 'M5 12H19 M12 5V19',
+  center: 'M8 3H3V8 M16 3H21V8 M21 16V21H16 M8 21H3V16 M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
+  close: 'M5 5 19 19 M19 5 5 19',
+  play: 'M8 5 19 12 8 19Z',
+  pause: 'M8 5V19 M16 5V19'
+};
+function paintIcon(icon) {
+  const path = paths[icon.dataset.icon];
+  icon.width = 48;
+  icon.height = 48;
+  const pen = icon.getContext('2d');
+  pen.scale(2, 2);
+  pen.lineJoin = 'round';
+  pen.lineCap = 'round';
+  pen.lineWidth = 1.75;
+  pen.strokeStyle = getComputedStyle(icon).color;
+  pen.stroke(new Path2D(path));
+}
+document.querySelectorAll('canvas[data-icon]').forEach(paintIcon);
+
+const storeKey = 'toppl-progress-v1';
+let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5 };
+try {
+  const saved = JSON.parse(localStorage.getItem(storeKey));
+  if (saved) Object.assign(progress, saved);
+} catch {
+  // Play still works when browser storage is unavailable.
+}
+function persist() {
+  try { localStorage.setItem(storeKey, JSON.stringify(progress)); } catch {}
+}
+
+let appliedSplit = .5, splitDrag = null;
+
+function applySplit(requested) {
+  if (!splitter.offsetWidth) return;
+  const minimum = 0;
+  const maximum = 1;
+  appliedSplit = clamp(Number.isFinite(requested) ? requested : .5, minimum, maximum);
+  layout.style.setProperty('--controls-width', `${appliedSplit}fr`);
+  layout.style.setProperty('--arena-width', `${1 - appliedSplit}fr`);
+  const percent = Math.round(appliedSplit * 100);
+  splitter.setAttribute('aria-valuemin', String(Math.round(minimum * 100)));
+  splitter.setAttribute('aria-valuemax', String(Math.round(maximum * 100)));
+  splitter.setAttribute('aria-valuenow', String(percent));
+  splitter.setAttribute('aria-valuetext', `Controls ${percent}%, tower ${100 - percent}%`);
+}
+
+function dragSplit(event) {
+  if (splitDrag?.id !== event.pointerId || !splitter.offsetWidth) return;
+  const { left, width } = layout.getBoundingClientRect();
+  const dividerWidth = splitter.offsetWidth;
+  applySplit((event.clientX - left - splitDrag.offset - dividerWidth / 2) / (width - dividerWidth));
+  progress.splitRatio = appliedSplit;
+}
+
+splitter.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || splitDrag) return;
+  const { left, width } = splitter.getBoundingClientRect();
+  splitDrag = { id: event.pointerId, offset: event.clientX - left - width / 2 };
+  splitter.setPointerCapture(event.pointerId);
+  splitter.focus({ preventScroll: true });
+  splitter.dataset.dragging = '';
+  layout.classList.add('is-resizing');
+  event.preventDefault();
+});
+splitter.addEventListener('pointermove', dragSplit);
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  splitter.addEventListener(type, event => {
+    if (splitDrag?.id !== event.pointerId) return;
+    if (type === 'pointerup') dragSplit(event);
+    splitDrag = null;
+    delete splitter.dataset.dragging;
+    layout.classList.remove('is-resizing');
+    persist();
+  });
+}
+splitter.addEventListener('keydown', event => {
+  const values = { ArrowLeft: appliedSplit - .04, ArrowRight: appliedSplit + .04, Home: 0, End: 1 };
+  if (!(event.key in values)) return;
+  event.preventDefault();
+  applySplit(values[event.key]);
+  progress.splitRatio = appliedSplit;
+  persist();
+});
+splitter.addEventListener('dblclick', () => {
+  applySplit(.5);
+  progress.splitRatio = appliedSplit;
+  persist();
+});
+new ResizeObserver(() => applySplit(progress.splitRatio)).observe(layout);
+
+const day = (offset = 0) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+function streak() {
+  return progress.lastDay === day() || progress.lastDay === day(-1) ? progress.streak : 0;
+}
+function completeDay() {
+  if (progress.lastDay === day()) return;
+  progress.streak = streak() + 1;
+  progress.lastDay = day();
+}
+
+let game, selected = null, slide = 0, held = null, placement = null, carry = null, docking = null;
+let rotation = START_ANGLE, pitch = .34, zoom = 1, autoView = true;
+let width = 0, height = 0, pixelRatio = 1, scale = 1, originY = 0, visibleHeight = 0, panX = 0, panY = 0;
+let resizeFrameUntil = 0;
+let pendingInitialFit = false;
+let tension = 0, imbalance = 0, swayX = 0, swayZ = 0, swayVX = 0, swayVZ = 0;
+let joints = [], poses = [], contactsDirty = true;
+let frameTime = now(), fallStart = 0, falling = [], dropMotion = null;
+let drawables = [], canvasPointer = null, activePointers = new Map(), pinchSpan = 0, pinchCenter = null;
+let audio, pulling = null, lastCountdown = null;
+let dialogFocus = null, lastDailySave = 0;
+let dailyRecording = null, playback = null, recordingDatabase;
+
+function moveCount(moves) {
+  return `${moves} ${moves === 1 ? 'move' : 'moves'}`;
+}
+
+function normalizePlayers(players) {
+  return Math.max(2, Math.floor(Number(players) || 2));
+}
+
+function todaysResult() {
+  if (progress.daily?.date === day()) return progress.daily;
+  return null;
+}
+
+function readDailyResult() {
+  try {
+    const result = JSON.parse(localStorage.getItem(storeKey))?.daily;
+    if (result?.date === day()) return result;
+  } catch {}
+  return todaysResult();
+}
+
+function randomFor(seed) {
+  let state = 2166136261;
+  for (const letter of seed) state = Math.imul(state ^ letter.charCodeAt(0), 16777619);
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+
+
+function initialTower(seed, daily, layers = LAYERS) {
+  const random = randomFor(seed);
+  return Array.from({ length: layers }, (_, row) => ({
+    orientation: row % 2,
+    offset: daily ? (random() - .5) * .17 : 0,
+    slots: Array.from({ length: 3 }, (_, slot) => ({
+      id: row * 3 + slot,
+      grain: Math.floor(random() * 100)
+    }))
+  }));
+}
+
+function resetTower(layers = LAYERS) {
+  return initialTower(RESET_TOWER_SEED, false, layers);
+}
+
+function dailyTower(date) {
+  const random = randomFor(`daily-${date}`);
+  const tower = initialTower(`daily-stack-${date}`, false);
+  const preparedMoves = 3 + Math.floor(random() * 4);
+  const usedSlots = new Set();
+  for (let move = 0; move < preparedMoves; move++) {
+    const highestPullableRow = tower.length - LOCKED_LAYERS - 1;
+    const candidates = [];
+    for (let row = 1; row <= highestPullableRow; row++) {
+      for (let slot = 0; slot < 3; slot++) {
+        if (tower[row].slots[slot] && !usedSlots.has(`${row}:${slot}`)) candidates.push({ row, slot });
+      }
+    }
+    if (!candidates.length) break;
+    const sideBias = random() < .62 ? Math.floor(random() * candidates.length) :
+      candidates.findIndex(candidate => candidate.slot !== 1);
+    const { row, slot } = candidates[Math.max(0, sideBias)];
+    const source = tower[row];
+    const block = source.slots[slot];
+    source.slots[slot] = null;
+    usedSlots.add(`${row}:${slot}`);
+
+    let top = tower.at(-1);
+    if (top.slots.every(Boolean)) {
+      top = { orientation: 1 - top.orientation, offset: 0, slots: [null, null, null] };
+      tower.push(top);
+    }
+    const topSlot = [1, 0, 2].find(index => !top.slots[index]);
+    top.slots[topSlot] = {
+      ...block,
+      shift: (random() - .5) * .09
+    };
+  }
+  return tower;
+}
+
+function towerBlocks(tower) {
+  return tower.flatMap((row, index) => row.slots.flatMap((block, slot) => {
+    if (!block) return [];
+    const center = centerOf(row, slot, block.shift || 0);
+    return [{
+      ...block,
+      id: block.id,
+      row: index,
+      slot,
+      y: index * RISE,
+      x: center.x,
+      z: center.z,
+      angle: row.orientation * Math.PI / 2,
+      pose: IDENTITY
+    }];
+  }));
+}
+
+function completedTowerBlocks() {
+  return towerBlocks(resetTower());
+}
+
+function start(mode, players = 1, restore = null) {
+  const date = day();
+  game = restore || {
+    mode, players: mode === 'local' ? normalizePlayers(players) : players, date, tower: mode === 'daily' ? dailyTower(date) : resetTower(), moves: 0, score: 0, player: 1,
+    phase: 'pull', started: false
+  };
+  if (game.mode === 'local') game.players = normalizePlayers(game.players);
+  playback = null;
+  if (mode === 'daily') getDailyRecording(date);
+  if (restore && restore.phase === 'settle') restore.phase = 'pull';
+  const savedPull = restore?.pullState;
+  selected = game.phase === 'pull' && savedPull && canPull(savedPull.selected.row, savedPull.selected.slot) ? savedPull.selected : null;
+  slide = selected ? savedPull.slide || 0 : 0;
+  held = restore?.held || null;
+  carry = game.phase === 'carry' ? restore.carry : null;
+  docking = null;
+  const savedPlace = restore?.placement;
+  placement = savedPlace ? { across: savedPlace.across ?? savedPlace.slot - 1, along: clamp(savedPlace.along ?? 0, -MAX_PLACEMENT_DRAG, MAX_PLACEMENT_DRAG) } : null;
+  if (progress.resumeDaily !== (mode === 'daily')) {
+    progress.resumeDaily = mode === 'daily';
+    persist();
+  }
+  tension = 0;
+  imbalance = 0;
+  swayX = 0;
+  swayZ = 0;
+  swayVX = 0;
+  swayVZ = 0;
+  joints = [];
+  contactsDirty = true;
+  falling = [];
+  dropMotion = null;
+  pulling = null;
+  lastCountdown = null;
+  lastDailySave = now();
+  refreshContacts();
+  updatePoses();
+  activePointers.clear();
+  canvasPointer = null;
+  pinchSpan = 0;
+  pinchCenter = null;
+  centerView();
+  pendingInitialFit = true;
+  visibleHeight = Math.max(game.tower.length, MIN_FRAMED_LAYERS) * RISE;
+  updateRisk(game.phase === 'end' ? 1 : 0);
+  syncUI();
+  if (game.phase === 'end') showEnd(false);
+}
+
+function saveDaily() {
+  if (game.mode !== 'daily' || !game.started || game.date !== day() ||
+      !['pull', 'carry', 'place'].includes(game.phase)) return;
+  const completed = readDailyResult();
+  if (completed?.phase === 'end') {
+    progress.daily = completed;
+    return;
+  }
+  const pullState = selected ? { selected: { ...selected }, slide } : null;
+  progress.daily = { ...game, held, placement, carry, pullState };
+  lastDailySave = now();
+  persist();
+  checkpointRecording();
+}
+
+function layerCount(layers = game?.tower.length) {
+  const count = Number.isFinite(layers) ? layers : game?.tower.length;
+  return Math.max(1, count || LAYERS);
+}
+
+function actualTowerHeight(layers = game?.tower.length) {
+  return layerCount(layers) * RISE;
+}
+
+function optimalPitch(layers = game?.tower.length) {
+  const tall = clamp((layerCount(layers) - LAYERS) / 24, 0, 1);
+  return .38 - tall * .14;
+}
+
+function optimalRotation(layers = game?.tower.length) {
+  const tall = clamp((layerCount(layers) - LAYERS) / 24, 0, 1);
+  return START_ANGLE + tall * .18;
+}
+
+function setOptimalView(layers = game?.tower.length, immediate = false) {
+  const targetRotation = optimalRotation(layers);
+  const targetPitch = optimalPitch(layers);
+  const targetZoom = optimalZoom(layers);
+  if (immediate) {
+    rotation = targetRotation;
+    pitch = targetPitch;
+    zoom = targetZoom;
+    panX = 0;
+    panY = 0;
+    return;
+  }
+  const ease = .04;
+  rotation += (targetRotation - rotation) * ease;
+  pitch += (targetPitch - pitch) * ease;
+  zoom += (targetZoom - zoom) * ease;
+  panX += (0 - panX) * ease;
+  panY += (0 - panY) * ease;
+}
+
+function centerView() {
+  autoView = true;
+  setOptimalView(game?.tower.length, true);
+  panX = 0;
+  panY = 0;
+}
+
+function targetVisibleHeight(layers = game?.tower.length) {
+  return Math.max(layerCount(layers), MIN_FRAMED_LAYERS) * RISE;
+}
+
+function baseFrameScale(frameHeight = targetVisibleHeight()) {
+  if (!width || !height) return 1;
+  return Math.max(.01, Math.min(width / 7.8, Math.max(120, height - 92) / (frameHeight + 2.45)));
+}
+
+function optimalZoom(layers = game?.tower.length) {
+  if (!width || !height) return 1;
+  const frameHeight = targetVisibleHeight(layers);
+  const fittedScale = Math.min(width / 8.1, Math.max(120, height - 124) / (frameHeight + 2.85));
+  return clamp(fittedScale / baseFrameScale(frameHeight) * 1.46, ZOOM_MIN, ZOOM_MAX);
+}
+
+function panView(dx, dy, manual = true) {
+  if (manual) autoView = false;
+  panX = clamp(panX + dx, -width * .42, width * .42);
+  panY = clamp(panY + dy, -height * .42, height * .42);
+}
+
+function panMovement(direction, amount = 34) {
+  return {
+    up: [0, -amount],
+    down: [0, amount],
+    left: [-amount, 0],
+    right: [amount, 0]
+  }[direction];
+}
+
+function panFromKey(key, amount = 34) {
+  return {
+    ArrowUp: panMovement('down', amount),
+    ArrowDown: panMovement('up', amount),
+    ArrowLeft: panMovement('right', amount),
+    ArrowRight: panMovement('left', amount)
+  }[key];
+}
+
+function updateStreak() {
+  byId('streak-value').textContent = `${streak()} day streak`;
+}
+
+function updateSound() {
+  const button = byId('sound');
+  button.setAttribute('aria-pressed', String(progress.muted));
+  button.setAttribute('aria-label', progress.muted ? 'Unmute sound' : 'Mute sound');
+  const icon = button.querySelector('canvas');
+  icon.dataset.icon = progress.muted ? 'mute' : 'volume';
+  paintIcon(icon);
+}
+
+function tone(frequency, duration = .13, type = 'sine', volume = .06) {
+  if (progress.muted || !window.AudioContext) return;
+  try {
+    audio ||= new AudioContext();
+    if (audio.state === 'suspended') audio.resume().catch(() => {});
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, audio.currentTime);
+    oscillator.frequency.exponentialRampToValueAtTime(Math.max(35, frequency * .57), audio.currentTime + duration);
+    gain.gain.setValueAtTime(volume, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(.001, audio.currentTime + duration);
+    oscillator.connect(gain).connect(audio.destination);
+    oscillator.start();
+    oscillator.stop(audio.currentTime + duration);
+  } catch {}
+}
+
+function syncUI() {
+  const { mode, phase, player } = game;
+  document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
+  const localTurn = byId('local-turn');
+  localTurn.hidden = mode !== 'local' || phase === 'end' || phase === 'fall';
+  localTurn.textContent = localTurn.hidden ? '' : `Player ${player}’s turn`;
+  updateDailyTab();
+  byId('restart').disabled = mode === 'daily' && game.started;
+  byId('restart').title = byId('restart').disabled ? 'Daily Tower allows one attempt' : 'Restart game';
+  byId('end-screen').hidden = true;
+  byId('replay-controls').hidden = true;
+  document.querySelector('.view-actions').hidden = mode === 'daily' && phase === 'end';
+  canvas.style.cursor = '';
+  const hint = byId('orbit-hint');
+  hint.hidden = !['pull', 'carry', 'place'].includes(phase);
+  hint.textContent = {
+    pull: mode === 'daily' && !game.started ? 'Make as many moves as you can · One attempt per day' : 'Drag empty space to orbit',
+    carry: 'Drag the block up to the top',
+    place: 'Click the held block to drop it'
+  }[phase] || '';
+  byId('game-status').textContent = {
+    pull: selected ? 'Block selected. Drag it or press Enter to pull.' :
+      mode === 'daily' ? 'Daily Tower. Make as many successful moves as you can. One attempt per day.' : 'Your move. The top three layers are locked.',
+    carry: 'Block out. Drag it up to the tower, or press Enter to bring it to the top.',
+    place: 'Block above the tower. Drag to position it, then click it to drop.',
+    fall: 'Tower collapsing.',
+    end: 'Tower down.'
+  }[phase];
+  updateStreak();
+}
+
+function updateDailyTab() {
+  const tab = document.querySelector('[data-mode="daily"]');
+  const result = game.mode === 'daily' && game.date === day() ? game : todaysResult();
+  const finished = result?.phase === 'end' || result?.phase === 'fall';
+  const moves = byId('daily-moves');
+  moves.hidden = true;
+  moves.textContent = result ? moveCount(result.moves) : '';
+  tab.title = finished ? `Today’s result: ${moveCount(result.moves)}` :
+    'Make as many moves as possible before the tower falls. One attempt per day.';
+}
+
+function canPull(row, slot) {
+  return row >= 0 && row < game.tower.length - LOCKED_LAYERS && Boolean(game.tower[row].slots[slot]);
+}
+
+function grab(row, slot) {
+  if (game.phase !== 'pull' || !canPull(row, slot)) return false;
+  if (selected?.row === row && selected?.slot === slot) return true;
+  if (Math.abs(slide) > .2) tension += .09;
+  pulling = null;
+  selected = { row, slot, nudges: 0 };
+  slide = 0;
+  contactsDirty = true;
+  tone(410, .1);
+  syncUI();
+  saveDaily();
+  return true;
+}
+
+function suggestBlock() {
+  // Prefer a middle block when the two outside blocks are still supporting it.
+  for (let row = game.tower.length - LOCKED_LAYERS - 1; row >= 0; row--) {
+    const slots = game.tower[row].slots;
+    if (slots.every(Boolean)) return grab(row, 1);
+  }
+  for (let row = game.tower.length - LOCKED_LAYERS - 1; row >= 0; row--) {
+    const slots = game.tower[row].slots;
+    const slot = slots.findIndex(Boolean);
+    if (slot !== -1) return grab(row, slot);
+  }
+}
+
+function pullBlock(delta) {
+  if (!selected || game.phase !== 'pull') return;
+  if (game.mode === 'daily' && !game.started) {
+    const existing = readDailyResult();
+    if (existing?.started) {
+      progress.daily = existing;
+      start('daily', 1, structuredClone(existing));
+      return;
+    }
+  }
+  const { row, slot, nudges } = selected;
+  const layersAbove = game.tower.length - row - 1;
+  const friction = 1 + Math.min(.75, layersAbove / 19) - nudges * .105;
+  const next = clamp(slide + delta / friction, -PULL_DISTANCE, PULL_DISTANCE);
+  const advance = next - slide;
+  if (!advance) return;
+  slide = next;
+
+  contactsDirty = true;
+  const alongX = game.tower[row].orientation === 0;
+  const overlap = 1 - Math.abs(slide) / LENGTH;
+  const load = joints[row + 1]?.load || 3;
+  const inertia = .75 + .25 * Math.sqrt(load / 12);
+  const kick = clamp(advance * (1.96 + overlap * .60), -.92, .92) / inertia;
+  const across = Math.abs(kick) * (slot - 1) * .28;
+  disturbTower(row + 1, alongX ? kick : across, alongX ? across : kick);
+  tension += Math.max(0, Math.abs(advance) - .12) * .24 + Math.abs(advance) * .046;
+
+  if (Math.abs(slide) > .04 && !game.started) {
+    game.started = true;
+    saveDaily();
+    byId('restart').disabled = game.mode === 'daily';
+    if (game.mode === 'daily') syncUI();
+  } else if (now() - lastDailySave > 210) {
+    saveDaily();
+  }
+  if (Math.abs(slide) >= PULL_DISTANCE) extract();
+}
+
+function nudge() {
+  if (!selected || game.phase !== 'pull' || selected.nudges >= 3) return;
+  selected.nudges++;
+  tension += .045;
+  pullBlock((Math.sign(slide) || 1) * .19);
+  tone(240, .08, 'triangle');
+  navigator.vibrate?.(15);
+}
+
+function extract() {
+  const { row, slot } = selected;
+  const source = game.tower[row];
+  held = source.slots[slot];
+  const center = centerOf(source, slot, (held.shift || 0) + slide);
+  const [x, y, z] = transform(poses[row], center.x, row * RISE, center.z);
+  carry = { x, y, z, angle: source.orientation * Math.PI / 2 };
+  if (canvasPointer?.gesture === 'pull') canvasPointer.gesture = 'carry';
+  source.slots[slot] = null;
+  const top = game.tower.at(-1);
+  const openSlot = [1, 0, 2].find(index => !top.slots[index]);
+  placement = { across: (openSlot ?? 1) - 1, along: 0 };
+  contactsDirty = true;
+  const recoil = -.31 * Math.sign(slide);
+  const alongX = game.tower[row].orientation === 0;
+  disturbTower(row + 1, alongX ? recoil : 0, alongX ? 0 : recoil);
+  game.phase = 'carry';
+  selected = null;
+  pulling = null;
+  slide = 0;
+  tone(640, .16, 'triangle');
+  navigator.vibrate?.(18);
+  syncUI();
+  saveDaily();
+}
+
+function placementTarget() {
+  const top = game.tower.at(-1);
+  const newRow = top.slots.every(Boolean);
+  let slot = 1;
+  let distance = Infinity;
+  for (let index = 0; index < 3; index++) {
+    if (!newRow && top.slots[index]) continue;
+    const difference = Math.abs(index - 1 - placement.across);
+    if (difference < distance) {
+      distance = difference;
+      slot = index;
+    }
+  }
+  return {
+    row: game.tower.length - Number(!newRow), newRow, slot,
+    orientation: newRow ? 1 - top.orientation : top.orientation,
+    offset: newRow ? 0 : top.offset,
+    shift: Math.abs(placement.along) < .12 ? 0 : clamp(placement.along, -MAX_ALIGNMENT_OFFSET, MAX_ALIGNMENT_OFFSET)
+  };
+}
+
+function adjustPlacement(across, along) {
+  placement.across = clamp(placement.across + across, -1, 1);
+  placement.along = clamp(placement.along + along, -MAX_PLACEMENT_DRAG, MAX_PLACEMENT_DRAG);
+}
+
+function moveBlock(direction) {
+  if (game.phase !== 'place') return;
+  const orientation = placementTarget().orientation;
+  const screenAxis = orientation === 0 ? -Math.sin(rotation) : Math.cos(rotation);
+  adjustPlacement(direction * (Math.sign(screenAxis) || 1), 0);
+  saveDaily();
+}
+
+function dragPlacement(dx, dy) {
+  const right = dx / scale;
+  const forward = dy / (pitch * scale);
+  const x = right * Math.cos(rotation) + forward * Math.sin(rotation);
+  const z = -right * Math.sin(rotation) + forward * Math.cos(rotation);
+  if (placementTarget().orientation === 0) adjustPlacement(z / WIDTH, x);
+  else adjustPlacement(x / WIDTH, z);
+}
+
+function heldCenter(target) {
+  return centerOf(target, placement.across + 1, placement.along);
+}
+
+function carriedBlock() {
+  const top = game.tower.length * RISE;
+  const depth = carry.x * Math.sin(rotation) + carry.z * Math.cos(rotation);
+  const t = clamp((carry.y - pitch * depth - top + 1.75) / 1.85, 0, 1);
+  const turn = t * t * (3 - 2 * t);
+  return { ...held, ...carry, angle: carry.angle + (placementTarget().orientation * Math.PI / 2 - carry.angle) * turn, preview: true };
+}
+
+function dragCarry(dx, dy) {
+  const sin = Math.sin(rotation), cos = Math.cos(rotation);
+  const limit = Math.max(1.75, (width / 2 - 38) / scale);
+  const horizontal = clamp(carry.x * cos - carry.z * sin + dx / scale, -limit, limit);
+  const depth = carry.x * sin + carry.z * cos;
+  const top = game.tower.length * RISE;
+  carry.x = horizontal * cos + depth * sin;
+  carry.z = -horizontal * sin + depth * cos;
+  carry.y = clamp(carry.y - dy / scale, 0, top + .72 + pitch * depth);
+  if (carry.y - pitch * depth >= top + .12 && Math.abs(horizontal) < 1.55) {
+    const laneDirection = placementTarget().orientation === 0 ? -sin : cos;
+    placement.across = clamp(horizontal * (Math.sign(laneDirection) || 1), -1, 1);
+    dockBlock();
+  }
+}
+
+function dockBlock() {
+  docking = { from: carriedBlock(), start: now() };
+  carry = null;
+  game.phase = 'place';
+  syncUI();
+  saveDaily();
+}
+
+function placeBlock() {
+  if (game.phase !== 'place') return;
+  const target = placementTarget();
+  const block = { ...held, shift: target.shift };
+  const from = previewBlock();
+  const to = centerOf(target, target.slot, target.shift);
+  const distance = Math.max(.10, from.y - target.row * RISE);
+  const airtime = 1000 * Math.sqrt(2 * distance / DROP_ACCELERATION);
+  dropMotion = { id: block.id, row: target.row, start: now(), distance, airtime, from, to, impacted: false };
+  docking = null;
+  if (target.newRow) game.tower.push({ orientation: target.orientation, slots: [null, null, null] });
+  game.tower[target.row].slots[target.slot] = block;
+  contactsDirty = true;
+  game.phase = 'place';
+  lastCountdown = null;
+  syncUI();
+  saveDaily();
+}
+
+function landBlock(time) {
+  if (!dropMotion || dropMotion.impacted || time - dropMotion.start < dropMotion.airtime) return;
+  dropMotion.impacted = true;
+  contactsDirty = true;
+  const { to, row } = dropMotion;
+  disturbTower(row, to.x * .32, to.z * .32);
+  tension += .11;
+  tone(195, .13, 'triangle', .075);
+  navigator.vibrate?.(20);
+  finishTurn();
+}
+
+function finishTurn() {
+  game.moves++;
+  game.score += 11 + Math.max(0, game.tower.length - LAYERS) * 3 + (game.moves - 1) * 2;
+  if (game.mode === 'solo' && game.score > progress.best) {
+    progress.best = game.score;
+    persist();
+  }
+  if (game.mode === 'local') game.player = game.player % game.players + 1;
+  game.phase = 'pull';
+  held = null;
+  placement = null;
+  dropMotion = null;
+  syncUI();
+  saveDaily();
+  tone(500, .15);
+}
+
+function action() {
+  if (game.phase === 'pull') {
+    if (selected) pulling = Math.sign(slide) || 1;
+    else suggestBlock();
+  } else if (game.phase === 'carry') {
+    dockBlock();
+  } else if (game.phase === 'place') {
+    placeBlock();
+  }
+}
+
+function centerOf(row, slot, shift = 0) {
+  const offset = (row.offset || 0) + shift;
+  const across = (slot - 1) * WIDTH;
+  return row.orientation === 0 ? { x: offset, z: across } : { x: across, z: offset };
+}
+
+function footprint(row, block, index, slot) {
+  const drag = selected?.row === index && selected.slot === slot ? slide : 0;
+  const center = centerOf(row, slot, (block.shift || 0) + drag);
+  const acrossX = row.orientation === 0 ? LENGTH / 2 : WIDTH / 2;
+  const acrossZ = row.orientation === 0 ? WIDTH / 2 : LENGTH / 2;
+  return { ...center, left: center.x - acrossX, right: center.x + acrossX,
+    near: center.z - acrossZ, far: center.z + acrossZ };
+}
+
+function turn(a, b, c) {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+function convexHull(points) {
+  if (points.length < 3) return [];
+  points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  function half(ordered) {
+    const hull = [];
+    for (const p of ordered) {
+      while (hull.length >= 2 && turn(hull.at(-2), hull.at(-1), p) <= 1e-8) hull.pop();
+      hull.push(p);
+    }
+    return hull.slice(0, -1);
+  }
+  return [...half(points), ...half(points.reverse())];
+}
+
+function refreshContacts() {
+  if (!contactsDirty) return;
+  const tower = game.tower;
+  const rows = tower.map((row, index) => row.slots.flatMap((block, slot) =>
+    block && !(dropMotion && !dropMotion.impacted && block.id === dropMotion.id)
+      ? [footprint(row, block, index, slot)] : []));
+  joints = rows.map((blocks, index) => {
+    const joint = joints[index] || {
+      x: 0, z: 0, vx: 0, vz: 0, tx: 0, tz: 0,
+      biasX: 0, biasZ: 0, slipX: 0, slipZ: 0, slideX: 0, slideZ: 0
+    };
+    const points = [];
+    const supports = rows[index - 1];
+    for (const block of blocks) {
+      for (const below of supports || [block]) {
+        const left = Math.max(block.left, below.left), right = Math.min(block.right, below.right);
+        const near = Math.max(block.near, below.near), far = Math.min(block.far, below.far);
+        if (right - left > .008 && far - near > .008) {
+          points.push([left, near], [right, near], [right, far], [left, far]);
+        }
+      }
+    }
+    joint.blocks = blocks;
+    joint.hull = convexHull(points);
+    return joint;
+  });
+  let load = 0;
+  for (let index = joints.length - 1; index >= 0; index--) {
+    const joint = joints[index];
+    load += joint.blocks.length;
+    const xs = joint.hull.map(([x]) => x);
+    const zs = joint.hull.map(([, z]) => z);
+    const span = joint.hull.length ? Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) : 0;
+    const support = clamp(span / LENGTH, .15, 1);
+    joint.load = load;
+    const heightRatio = joints.length > 1 ? index / (joints.length - 1) : 0;
+    joint.support = support;
+    joint.stiffness = (24 + 27 * support) * (1 - heightRatio * .34) / (.82 + .18 * Math.sqrt(load / 12));
+    joint.damping = Math.max(1.05, 2.32 + 1.15 * support + (index === 0 ? 1.05 : 0) - heightRatio * .92);
+    joint.coupling = 8 + 15 * support;
+  }
+  contactsDirty = false;
+}
+
+function assessBalance() {
+  let mass = 0, x = 0, y = 0, z = 0;
+  let worst = { outside: -Infinity, forceX: 0, forceZ: 0, index: 0 };
+  for (let index = joints.length - 1; index >= 0; index--) {
+    const joint = joints[index];
+    for (const block of joint.blocks) {
+      const center = transform(poses[index], block.x, index * RISE + BLOCK_HEIGHT / 2, block.z);
+      x += center[0];
+      y += center[1];
+      z += center[2];
+      mass++;
+    }
+    joint.tx = joint.biasX || 0;
+    joint.tz = joint.biasZ || 0;
+    if (!mass) continue;
+    const [cx, , cz] = inverseTransform(poses[index - 1] || IDENTITY, x / mass, y / mass, z / mass);
+    const testPoint = [cx, cz];
+    let outside = joint.hull.length < 3 ? 1 : -Infinity;
+    let forceX = cx, forceZ = cz;
+    joint.hull.forEach((a, i, hull) => {
+      const b = hull[(i + 1) % hull.length];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const length = Math.hypot(dx, dz);
+      const overhang = -turn(a, b, testPoint) / length;
+      if (overhang > outside) {
+        outside = overhang;
+        forceX = dz / length;
+        forceZ = -dx / length;
+      }
+    });
+    if (outside > .012) {
+      const torque = Math.min(.14, outside * .30);
+      joint.tx += forceX * torque;
+      joint.tz += forceZ * torque;
+    }
+    if (outside > worst.outside) worst = { outside, forceX, forceZ, index };
+  }
+  return worst;
+}
+
+function project(x, y, z) {
+  const cameraX = x * Math.cos(rotation) - z * Math.sin(rotation);
+  const depth = x * Math.sin(rotation) + z * Math.cos(rotation);
+  return [width / 2 + panX + cameraX * scale, originY + panY + (pitch * depth - y) * scale];
+}
+
+function pathPolygon(points) {
+  ctx.beginPath();
+  ctx.moveTo(...points[0]);
+  for (let index = 1; index < points.length; index++) ctx.lineTo(...points[index]);
+  ctx.closePath();
+}
+
+function polygon(points, fill, stroke, lineWidth = 1) {
+  pathPolygon(points);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  }
+}
+
+function drawStage(hasBlocks) {
+  ctx.clearRect(0, 0, width, height);
+  if (!hasBlocks) return;
+
+  // A soft contact shadow anchors the stack to the tabletop.
+  const [x, y] = project(.48, 0, .38);
+  const radius = 3.8 * scale;
+  const shadow = ctx.createRadialGradient(0, 0, scale * .55, 0, 0, radius);
+  shadow.addColorStop(0, '#3d392840');
+  shadow.addColorStop(.52, '#55544424');
+  shadow.addColorStop(1, '#55544400');
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1, .23 + pitch * .25);
+  ctx.fillStyle = shadow;
+  ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+  ctx.restore();
+}
+
+// Row poses are composed from the bottom up. Each joint rocks around a
+// point on the actual contact outline, so its lower edge stays on its support.
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+
+function transform(pose, x, y, z) {
+  return [
+    pose[0] * x + pose[1] * y + pose[2] * z + pose[3],
+    pose[4] * x + pose[5] * y + pose[6] * z + pose[7],
+    pose[8] * x + pose[9] * y + pose[10] * z + pose[11]
+  ];
+}
+
+function inverseTransform(pose, x, y, z) {
+  x -= pose[3];
+  y -= pose[7];
+  z -= pose[11];
+  return [
+    pose[0] * x + pose[4] * y + pose[8] * z,
+    pose[1] * x + pose[5] * y + pose[9] * z,
+    pose[2] * x + pose[6] * y + pose[10] * z
+  ];
+}
+
+function updatePoses() {
+  let parent = IDENTITY;
+  poses = joints.map((joint, index) => {
+    if (Math.abs(joint.x) + Math.abs(joint.z) + Math.abs(joint.slipX) + Math.abs(joint.slipZ) < .00002) return parent;
+    const sx = Math.sin(joint.x), cx = Math.cos(joint.x);
+    const sz = Math.sin(joint.z), cz = Math.cos(joint.z);
+    let pivotX = 0, pivotZ = 0, edge = -Infinity;
+    for (const [x, z] of joint.hull) {
+      const score = x * sx * cz + z * sz;
+      if (score > edge) {
+        edge = score;
+        pivotX = x;
+        pivotZ = z;
+      }
+    }
+    const pivotY = index * RISE;
+    const tx = pivotX * (1 - cx) - pivotY * sx + joint.slipX;
+    const ty = pivotY * (1 - cx * cz) + pivotX * sx * cz + pivotZ * sz;
+    const tz = pivotZ * (1 - cz) + pivotX * sx * sz - pivotY * cx * sz + joint.slipZ;
+    const pose = [];
+    for (const start of [0, 4, 8]) {
+      const [a, b, c, d] = parent.slice(start, start + 4);
+      pose.push(a * cx - b * sx * cz - c * sx * sz, a * sx + b * cx * cz + c * cx * sz,
+        -b * sz + c * cz, a * tx + b * ty + c * tz + d);
+    }
+    parent = pose;
+    return pose;
+  });
+}
+
+function projectBlockPoint(block, x, y, z) {
+  const [px, py, pz] = transform(block.pose || IDENTITY, x, y, z);
+  return project(px + (block.dx || 0), py + (block.dy || 0), pz + (block.dz || 0));
+}
+
+function hoverY(target) {
+  return Math.max(target.row * RISE + .60, game.tower.length * RISE + .27);
+}
+
+function collectBlocks(time) {
+  const blocks = [];
+  game.tower.forEach((row, index) => {
+    row.slots.forEach((block, slot) => {
+      if (!block) return;
+      const gripped = selected?.row === index && selected.slot === slot;
+      const center = centerOf(row, slot, (block.shift || 0) + (gripped ? slide : 0));
+      let x = center.x, z = center.z, lift = 0, pose = poses[index];
+      let angle = row.orientation * Math.PI / 2;
+      if (dropMotion?.id === block.id) {
+        const elapsed = time - dropMotion.start;
+        const t = clamp(elapsed / dropMotion.airtime, 0, 1);
+        lift = dropMotion.distance * (1 - t * t);
+        x = dropMotion.from.x + (x - dropMotion.from.x) * t;
+        z = dropMotion.from.z + (z - dropMotion.from.z) * t;
+        angle = dropMotion.from.angle + (angle - dropMotion.from.angle) * t;
+        if (pose && t < 1) {
+          const alignment = clamp((t - .45) / .55, 0, 1);
+          pose = pose.map((value, i) => IDENTITY[i] + (value - IDENTITY[i]) * alignment);
+        }
+      }
+      blocks.push({
+        ...block, pose, row: index, slot, gripped, y: index * RISE + lift,
+        x, z, angle
+      });
+    });
+  });
+  return blocks;
+}
+
+function makeBlockMesh() {
+  const corners = [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1],
+    [-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]];
+  const radii = [LENGTH / 2, BLOCK_HEIGHT / 2, WIDTH / 2];
+  const panels = [
+    { corners: [0, 1, 5, 4], axis: 2, kind: 'long' },
+    { corners: [1, 2, 6, 5], axis: 0, kind: 'end' },
+    { corners: [2, 3, 7, 6], axis: 2, kind: 'long' },
+    { corners: [3, 0, 4, 7], axis: 0, kind: 'end' },
+    { corners: [4, 5, 6, 7], axis: 1, kind: 'top' },
+    { corners: [3, 2, 1, 0], axis: 1, kind: 'bottom' }
+  ];
+  const vertices = [], surfaces = [], edges = new Map();
+  const cornerTips = corners.map(() => []);
+  const addSurface = (indices, kind) => {
+    const [a, b, c] = indices.map(index => vertices[index]);
+    const u = b.map((value, i) => value - a[i]);
+    const v = c.map((value, i) => value - a[i]);
+    const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const inward = normal.reduce((dot, value, i) => dot + value * a[i], 0) < 0;
+    // Blend the neighboring face shades across cut edges.
+    const lightNormal = kind === 'bevel' ? normal.reduce((sum, value) => sum + Math.abs(value), 0) : Math.hypot(...normal);
+    surfaces.push({ indices: inward ? indices : [...indices].reverse(),
+      normal: normal.map(value => value / lightNormal * (inward ? -1 : 1)), kind });
+  };
+  for (const panel of panels) {
+    const indices = panel.corners.map(corner => {
+      const index = vertices.length;
+      vertices.push(corners[corner].map((sign, axis) => sign * (radii[axis] - (axis === panel.axis ? 0 : EDGE))));
+      cornerTips[corner].push(index);
+      return index;
+    });
+    addSurface(indices, panel.kind);
+    panel.corners.forEach((corner, i) => {
+      const j = (i + 1) % indices.length;
+      const other = panel.corners[j];
+      const key = Math.min(corner, other) * 8 + Math.max(corner, other);
+      const edge = corner < other ? [indices[i], indices[j]] : [indices[j], indices[i]];
+      if (edges.has(key)) addSurface([...edges.get(key), edge[1], edge[0]], 'bevel');
+      else edges.set(key, edge);
+    });
+  }
+  cornerTips.forEach(tip => addSurface(tip, 'bevel'));
+  return { vertices, surfaces };
+}
+const blockMesh = makeBlockMesh();
+
+function blockVertices(block) {
+  const cos = Math.cos(block.angle), sin = Math.sin(block.angle);
+  const c = Math.cos(block.roll || 0), s = Math.sin(block.roll || 0);
+  return blockMesh.vertices.map(([x, y, z]) => {
+    const dx = x * c - y * s, dy = x * s + y * c;
+    return projectBlockPoint(block, block.x + dx * cos - z * sin,
+      block.y + BLOCK_HEIGHT / 2 + dy, block.z + dx * sin + z * cos);
+  });
+}
+
+function interpolate(a, b, value) {
+  return [a[0] + (b[0] - a[0]) * value, a[1] + (b[1] - a[1]) * value];
+}
+
+function drawGrain(block, points, kind) {
+  if (scale < 20 || kind === 'bevel' || kind === 'bottom') return;
+  const grain = block.grain ?? block.id;
+  const at = (x, y) => interpolate(interpolate(points[0], points[1], x), interpolate(points[3], points[2], x), y);
+  ctx.save();
+  pathPolygon(points);
+  ctx.clip();
+  const count = kind === 'top' ? 4 : 2;
+  for (let strip = 0; strip < count; strip++) {
+    const spread = ((grain * 7 + strip * 5) % 17) / 16;
+    const v = (strip + .6 + spread * .4) / (count + .5);
+    ctx.beginPath();
+    ctx.moveTo(...at(0, v));
+    if (kind === 'end') {
+      ctx.bezierCurveTo(...at(.22, v + .19), ...at(.63, v + .29), ...at(1, v + .09));
+    } else {
+      ctx.bezierCurveTo(...at(.22, v - spread * .085), ...at(.68, v + spread * .10), ...at(1, v - .02));
+    }
+    ctx.lineWidth = .65;
+    ctx.strokeStyle = kind === 'end' ? '#68472e15' : '#68472e1b';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function upInBlock(block) {
+  const pose = block.pose || IDENTITY;
+  const [x, y, z] = pose.slice(4, 7);
+  const c = Math.cos(block.angle), s = Math.sin(block.angle);
+  const along = x * c + z * s;
+  const roll = block.roll || 0;
+  const cr = Math.cos(roll), sr = Math.sin(roll);
+  return [along * cr + y * sr, y * cr - along * sr, z * c - x * s];
+}
+
+function woodFill(wood, surface, up, activeShade) {
+  const [x, y, z] = surface.normal;
+  // Shade by face tilt so upright sides stay the same color around the tower.
+  const elevation = x * up[0] + y * up[1] + z * up[2];
+  const seamShade = surface.kind === 'bevel' ? .956 : 1;
+  const shade = (.92 + .085 * elevation) * activeShade * seamShade;
+  return `rgb(${wood.map(channel => Math.round(channel * shade)).join(',')})`;
+}
+
+function drawBlock(block) {
+  const points = blockVertices(block);
+  const visible = [];
+  const wood = woodTones[(block.grain ?? block.id) % woodTones.length];
+  const up = upInBlock(block);
+  const activeShade = block.gripped || block.preview ? .885 : 1;
+  for (const surface of blockMesh.surfaces) {
+    const vertices = surface.indices.map(index => points[index]);
+    if (turn(...vertices) <= .035) continue;
+    if (block.ghost) {
+      if (surface.kind !== 'top') continue;
+      polygon(vertices, '#6d492533');
+    } else {
+      const fill = woodFill(wood, surface, up, activeShade);
+      polygon(vertices, fill, fill, .58);
+      drawGrain(block, vertices, surface.kind);
+      visible.push(vertices);
+    }
+  }
+  if (!block.ghost) drawables.push({ block, faces: visible });
+}
+
+function resize() {
+  const bounds = canvas.getBoundingClientRect();
+  const previousWidth = width;
+  const previousHeight = height;
+  width = bounds.width;
+  height = bounds.height;
+  pixelRatio = Math.min(2, window.devicePixelRatio || 1);
+  const pixelWidth = Math.round(width * pixelRatio);
+  const pixelHeight = Math.round(height * pixelRatio);
+  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+  if (width !== previousWidth || height !== previousHeight) {
+    visibleHeight = targetVisibleHeight();
+    panX = clamp(panX, -width * .42, width * .42);
+    panY = clamp(panY, -height * .42, height * .42);
+    if (pendingInitialFit && width && height) {
+      setOptimalView(game?.tower.length, true);
+      panX = 0;
+      panY = 0;
+      pendingInitialFit = false;
+    }
+    resizeFrameUntil = now() + 140;
+  }
+}
+new ResizeObserver(resize).observe(canvas);
+
+function frameLayerCount(blocks, recordingFrame) {
+  if (game.mode === 'daily' && game.phase === 'end' && !playback) return LAYERS;
+  if (Number.isFinite(recordingFrame?.layers)) return recordingFrame.layers;
+  const topLayer = blocks.reduce((top, block) => Math.max(top, block.row ?? 0), -1) + 1;
+  return Math.max(topLayer, game?.tower.length || LAYERS);
+}
+
+function drawFrame(blocks, dt, recordingFrame = null) {
+  if (!width || !height) return;
+  ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  const layers = frameLayerCount(blocks, recordingFrame);
+  const goalHeight = targetVisibleHeight(layers);
+  if (now() < resizeFrameUntil) visibleHeight = goalHeight;
+  else visibleHeight += (goalHeight - visibleHeight) * (1 - Math.exp(-dt * 9));
+  if (autoView || playback || (game.mode === 'daily' && game.phase === 'end')) {
+    setOptimalView(layers, false);
+  }
+  scale = baseFrameScale(visibleHeight) * zoom;
+  const dailyResultTower = game.mode === 'daily' && game.phase === 'end' && !playback;
+  originY = height * .55 + actualTowerHeight(layers) * scale * .5;
+  drawStage(blocks.length > 0);
+  drawables = [];
+  const sin = Math.sin(rotation), cos = Math.cos(rotation);
+  const loose = recordingFrame?.loose ?? (game.phase === 'fall' || (game.phase === 'end' && !dailyResultTower));
+  const order = blocks.map(block => {
+    const [x, y, z] = transform(block.pose || IDENTITY, block.x, block.y + BLOCK_HEIGHT / 2, block.z);
+    const depth = (x + (block.dx || 0)) * sin + (z + (block.dz || 0)) * cos;
+    return { block, depth, layer: loose ? depth + (y + (block.dy || 0)) * pitch : block.row };
+  });
+  order.sort((a, b) => a.layer - b.layer || a.depth - b.depth || a.block.id - b.block.id);
+  for (const { block } of order) {
+    if (!recordingFrame || !block.preview) drawBlock(block);
+  }
+  if (recordingFrame) {
+    for (const block of blocks) if (block.preview) drawBlock(block);
+  } else if (game.phase === 'carry') {
+    drawBlock(carriedBlock());
+  } else if (game.phase === 'place') {
+    const target = placementTarget();
+    const center = centerOf(target, target.slot, target.shift);
+    const angle = target.orientation * Math.PI / 2;
+    drawBlock({ ...held, ...center, angle, pose: poses[target.row] || poses.at(-1),
+      y: target.row * RISE + .007 - BLOCK_HEIGHT, ghost: true });
+    drawBlock(previewBlock());
+  }
+}
+
+function previewBlock() {
+  const target = placementTarget();
+  const block = { ...held, ...heldCenter(target), angle: target.orientation * Math.PI / 2, y: hoverY(target), preview: true };
+  if (docking) {
+    const t = clamp((now() - docking.start) / 185, 0, 1);
+    if (t >= 1) docking = null;
+    else for (const key of ['x', 'y', 'z', 'angle']) {
+      block[key] += (docking.from[key] - block[key]) * (1 - t) ** 3;
+    }
+  }
+  return block;
+}
+
+const replayStorageKey = 'toppl-daily-recording';
+
+function openRecordingStore() {
+  recordingDatabase ??= new Promise(resolve => {
+    try {
+      const request = window.indexedDB.open(replayStorageKey, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('rounds');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = request.onblocked = () => resolve(null);
+    } catch { resolve(null); }
+  });
+  return recordingDatabase;
+}
+
+async function loadRecording() {
+  const database = await openRecordingStore();
+  if (database) {
+    const result = await new Promise(resolve => {
+      try {
+        const request = database.transaction('rounds').objectStore('rounds').get('daily');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+      } catch { resolve(null); }
+    });
+    if (result) return result;
+  }
+  try { return JSON.parse(localStorage.getItem(replayStorageKey)); } catch { return null; }
+}
+
+function getDailyRecording(date) {
+  if (dailyRecording?.date !== date) {
+    const recording = { date, frames: [], sampledAt: -Infinity, changedAt: null, signature: '', savedAt: -Infinity };
+    recording.ready = loadRecording().then(saved => {
+      if (saved?.date === date && Array.isArray(saved.frames)) {
+        recording.frames = [...saved.frames, ...recording.frames];
+      }
+    });
+    dailyRecording = recording;
+  }
+  return dailyRecording;
+}
+
+function checkpointRecording(force = false) {
+  const recording = dailyRecording;
+  if (game.mode !== 'daily' || recording?.date !== day() || !recording.frames.length ||
+      (!force && now() - recording.savedAt < 7000)) return;
+  recording.savedAt = now();
+  void recording.ready.then(async () => {
+    const database = await openRecordingStore();
+    if (recording.date !== day()) return;
+    const data = { date: recording.date, frames: recording.frames };
+    const saveLocally = () => {
+      try { localStorage.setItem(replayStorageKey, JSON.stringify(data)); } catch {}
+    };
+    if (database) {
+      try {
+        const transaction = database.transaction('rounds', 'readwrite');
+        transaction.onabort = saveLocally;
+        transaction.objectStore('rounds').put(data, 'daily');
+        return;
+      } catch {}
+    }
+    saveLocally();
+  });
+}
+
+const replayCoordinates = ['x', 'y', 'z', 'angle', 'roll', 'dx', 'dy', 'dz'];
+const rounded = value => Math.round(value * 1000) / 1000;
+
+function captureDailyFrame(time, blocks, force = false) {
+  if (game.mode !== 'daily' || game.date !== day() || game.phase === 'end') return;
+  const recording = getDailyRecording(game.date);
+  if (!force && time - recording.sampledAt < 80) return;
+  recording.sampledAt = time;
+  const scene = [...blocks];
+  if (game.phase === 'carry') scene.push(carriedBlock());
+  if (game.phase === 'place') scene.push(previewBlock());
+  const frame = {
+    layers: game.tower.length,
+    loose: game.phase === 'fall',
+    blocks: scene.map(block => {
+      const state = { id: block.id, grain: block.grain, row: block.row ?? game.tower.length, gripped: block.gripped, preview: block.preview };
+      for (const key of replayCoordinates) state[key] = rounded(block[key] || 0);
+      if (block.pose && block.pose !== IDENTITY) state.pose = block.pose.map(rounded);
+      return state;
+    })
+  };
+  const signature = JSON.stringify(frame);
+  if (recording.signature === signature) return;
+  recording.signature = signature;
+  // Skip long idle stretches while preserving the pace of moving blocks.
+  frame.delay = recording.changedAt === null ? 0 : clamp(time - recording.changedAt, 16, 450);
+  recording.changedAt = time;
+  recording.frames.push(frame);
+}
+
+function replayDuration(timeline) {
+  return timeline.at(-1)?.time || 0;
+}
+
+function replayIndexFor(elapsed) {
+  const timeline = playback.timeline;
+  let low = 0, high = timeline.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (timeline[middle].time <= elapsed) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+function replayTime(ms) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function updateReplayControls() {
+  if (!playback) return;
+  const elapsed = Math.round(playback.elapsed);
+  const scrubber = byId('replay-scrubber');
+  scrubber.max = String(Math.ceil(playback.duration));
+  scrubber.value = String(elapsed);
+  byId('replay-time').textContent = replayTime(elapsed);
+  const toggle = byId('replay-toggle');
+  toggle.setAttribute('aria-label', playback.paused ? 'Play replay' : 'Pause replay');
+  toggle.title = playback.paused ? 'Play replay' : 'Pause replay';
+  const icon = toggle.querySelector('canvas');
+  icon.dataset.icon = playback.paused ? 'play' : 'pause';
+  paintIcon(icon);
+}
+
+function setReplayElapsed(elapsed, pause = true) {
+  if (!playback) return;
+  playback.elapsed = clamp(elapsed, 0, playback.duration);
+  playback.index = replayIndexFor(playback.elapsed);
+  playback.paused = pause;
+  playback.start = now() - playback.elapsed;
+  updateReplayControls();
+}
+
+function viewDailyReplay() {
+  if (game.mode !== 'daily' || game.phase !== 'end' || playback) return;
+  const recording = getDailyRecording(game.date);
+  if (recording.frames.length < 2) return;
+  let elapsed = 0;
+  const timeline = recording.frames.map(frame => ({ frame, time: elapsed += frame.delay }));
+  playback = { timeline, duration: replayDuration(timeline), start: now(), elapsed: 0, index: 0, paused: false, seeking: false };
+  autoView = true;
+  visibleHeight = targetVisibleHeight(timeline[0].frame.layers);
+  setOptimalView(timeline[0].frame.layers, true);
+  byId('end-screen').hidden = true;
+  byId('stability').hidden = true;
+  byId('replay-controls').hidden = false;
+  updateReplayControls();
+  byId('replay-scrubber').focus({ preventScroll: true });
+}
+
+function exitDailyReplay() {
+  if (!playback) return;
+  playback = null;
+  syncUI();
+  showEnd(true);
+}
+
+function drawDailyReplay(time, dt) {
+  const { timeline } = playback;
+  if (!playback.paused && !playback.seeking) {
+    playback.elapsed = clamp(time - playback.start, 0, playback.duration);
+    if (playback.elapsed >= playback.duration) playback.paused = true;
+  }
+  const elapsed = playback.elapsed;
+  playback.index = replayIndexFor(elapsed);
+  updateReplayControls();
+  const { frame, time: currentTime } = timeline[playback.index];
+  const next = timeline[playback.index + 1];
+  if (!next) {
+    drawFrame(frame.blocks, dt, frame);
+    return;
+  }
+  const t = clamp((elapsed - currentTime) / Math.max(1, next.time - currentTime), 0, 1);
+  const targets = new Map(next.frame.blocks.map(block => [block.id, block]));
+  const interpolate = (from, to) => from + (to - from) * t;
+  const blocks = frame.blocks.map(block => {
+    const destination = targets.get(block.id);
+    if (!destination) return block;
+    const output = { ...block };
+    for (const key of replayCoordinates) output[key] = interpolate(block[key], destination[key]);
+    if (block.pose || destination.pose) {
+      output.pose = (block.pose || IDENTITY).map((value, index) => interpolate(value, (destination.pose || IDENTITY)[index]));
+    }
+    return output;
+  });
+  drawFrame(blocks, dt, frame);
+}
+
+function collapse(time, balance, blocks) {
+  if (game.mode === 'daily' && game.date === day()) {
+    const completed = readDailyResult();
+    if (completed?.phase === 'end') {
+      progress.daily = completed;
+      start('daily', 1, structuredClone(completed));
+      return;
+    }
+  }
+  const carried = held && placement && !blocks.some(block => block.id === held.id)
+    ? (carry ? carriedBlock() : previewBlock()) : null;
+  game.phase = 'fall';
+  game.started = true;
+  fallStart = time;
+  const failedRow = balance.index;
+  const sideX = balance.forceX, sideZ = balance.forceZ;
+  const scatter = randomFor(`${game.date}-${game.moves}-fall`);
+  falling = blocks.map(block => ({
+    ...block,
+    gripped: false,
+    vx: sideX * (.55 + block.y * .31) + (scatter() - .5) * 2.1,
+    vz: sideZ * (.55 + block.y * .31) + (scatter() - .5) * 2.1,
+    spin: (scatter() - .5) * 4,
+    rollSpeed: (scatter() - .5) * 3,
+    delay: block.row < failedRow ? Math.min(.42, (failedRow - block.row) * .05) : (block.row - failedRow) * .014
+  }));
+  if (carried) {
+    falling.push({ ...carried, preview: false, row: game.tower.length, vx: sideX, vz: sideZ,
+      spin: 1, rollSpeed: 1.8, delay: 0 });
+  }
+  carry = null;
+  docking = null;
+  tone(75, .7, 'triangle', .19);
+  navigator.vibrate?.([45, 30, 80]);
+  syncUI();
+  completeDay();
+  if (game.mode === 'daily' && game.date === day()) {
+    progress.daily = { ...game, phase: 'end' };
+    updateDailyTab();
+    for (let elapsed = 0; elapsed <= 1450; elapsed += 80) {
+      captureDailyFrame(time + elapsed, fallFrame(time + elapsed), true);
+    }
+    captureDailyFrame(time + 1450, fallFrame(time + 1450), true);
+    checkpointRecording(true);
+  }
+  persist();
+}
+
+function fallFrame(time) {
+  const elapsed = (time - fallStart) / 1000;
+  return falling.map(block => {
+    if (elapsed <= block.delay) return block;
+    const dt = elapsed - block.delay;
+    const airborne = Math.sqrt(Math.max(0, block.y) / 6.6);
+    const travel = Math.min(dt, airborne + .28);
+    const tumble = Math.min(dt, airborne + .14);
+    const ground = dt >= airborne;
+    return {
+      ...block, dx: block.vx * travel, dy: -Math.min(block.y, 6.6 * dt * dt), dz: block.vz * travel,
+      roll: ground ? 0 : Math.sin(block.rollSpeed * tumble) * Math.min(1, (airborne - dt) * 7),
+      angle: block.angle + block.spin * travel,
+      pose: block.pose && block.pose !== IDENTITY
+        ? block.pose.map((value, index) => IDENTITY[index] + (value - IDENTITY[index]) * clamp((airborne - dt) / .16, 0, 1))
+        : IDENTITY
+    };
+  });
+}
+
+function showEnd(focus) {
+  const { mode, player, players, moves } = game;
+  const otherPlayer = player === 1 ? 2 : 1;
+  byId('end-title').textContent = mode === 'daily' ? `Daily result: ${moveCount(moves)}` :
+    mode === 'local' && players === 2 ? `Player ${otherPlayer} wins!` : 'Tower down!';
+  byId('end-detail').textContent = mode === 'daily' ? 'Today’s attempt is complete.' : mode === 'local'
+    ? `Player ${player} toppled the tower after ${moves} successful ${moves === 1 ? 'move' : 'moves'}.`
+    : `${game.tower.length} layers · ${moves} successful ${moves === 1 ? 'move' : 'moves'}.`;
+  byId('end-screen').classList.toggle('daily-result', mode === 'daily');
+  byId('rematch').textContent = mode === 'daily' ? 'Play Solo Endless' : 'Play again';
+  const replay = byId('daily-replay');
+  replay.hidden = true;
+  if (mode === 'daily') {
+    autoView = true;
+    visibleHeight = targetVisibleHeight(LAYERS);
+    resizeFrameUntil = now() + 140;
+    setOptimalView(LAYERS, true);
+    const shownGame = game;
+    const recording = getDailyRecording(game.date);
+    void recording.ready.then(() => {
+      if (game === shownGame && game.phase === 'end' && !playback) replay.hidden = recording.frames.length < 2;
+    });
+  }
+  byId('end-screen').hidden = false;
+  if (focus) byId('end-title').focus({ preventScroll: true });
+}
+
+function updateRisk(risk) {
+  const state = risk > .78 ? 'danger' : risk > .32 ? 'warning' : 'stable';
+  if (byId('stability').dataset.state === state) return;
+  byId('stability').dataset.state = state;
+  byId('stability-value').textContent = { stable: 'Stable', warning: 'Wobbling', danger: 'Critical' }[state];
+}
+
+function disturbTower(index, x, z) {
+  const hitLoad = Math.max(1, joints[index]?.load || joints.at(-1)?.load || 1);
+  const towerImpulse = clamp(1 / Math.sqrt(hitLoad / 9), .42, 1.55);
+  swayVX = clamp(swayVX + x * .086 * towerImpulse, -.18, .18);
+  swayVZ = clamp(swayVZ + z * .086 * towerImpulse, -.18, .18);
+  joints.forEach((joint, level) => {
+    const distance = level - index;
+    const belowImpact = distance < 0;
+    const falloff = belowImpact ? Math.max(0, .24 - Math.abs(distance) * .075) : Math.exp(-distance * .20);
+    if (falloff <= 0) return;
+    const heightGain = belowImpact ? 1 : 1 + distance * .075;
+    const lag = belowImpact ? 1 : 1 + Math.sin((distance + 1) * 1.18) * .14;
+    const loadEase = 1 / Math.sqrt(Math.max(1, joint.load || 1) / 7);
+    const weight = falloff * heightGain * lag * loadEase;
+    joint.vx += x * weight;
+    joint.vz += z * weight;
+    joint.biasX += x * weight * .026;
+    joint.biasZ += z * weight * .026;
+    joint.slideX += x * weight * .31;
+    joint.slideZ += z * weight * .31;
+  });
+}
+
+function stepJoints(dt) {
+  let peak = 0;
+  const steps = Math.max(1, Math.ceil(dt * 150));
+  const step = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    swayVX += (-swayX * 8.8 - swayVX * 1.08) * step;
+    swayVZ += (-swayZ * 8.8 - swayVZ * 1.08) * step;
+    swayX = clamp(swayX + swayVX * step, -.088, .088);
+    swayZ = clamp(swayZ + swayVZ * step, -.088, .088);
+    const snapshot = joints.map(({ x, z, vx, vz }) => ({ x, z, vx, vz }));
+    joints.forEach((joint, index) => {
+      const heightRatio = joints.length > 1 ? index / (joints.length - 1) : 0;
+      const below = snapshot[index - 1] || { x: 0, z: 0, vx: 0, vz: 0 };
+      const above = snapshot[index + 1] || snapshot[index] || below;
+      const lowerPull = 15 + joint.coupling * .68;
+      const upperPull = 4 + joint.coupling * .22;
+      const followX = (below.x - joint.x) * lowerPull + (above.x - joint.x) * upperPull;
+      const followZ = (below.z - joint.z) * lowerPull + (above.z - joint.z) * upperPull;
+      const velocityCarryX = (below.vx - joint.vx) * (1.25 - heightRatio * .35) + (above.vx - joint.vx) * .22;
+      const velocityCarryZ = (below.vz - joint.vz) * (1.25 - heightRatio * .35) + (above.vz - joint.vz) * .22;
+      const swayGain = heightRatio * heightRatio * 1.32 + heightRatio * .18;
+      const delayX = -swayVX * heightRatio * .024;
+      const delayZ = -swayVZ * heightRatio * .024;
+      const targetX = joint.tx + swayX * swayGain + delayX;
+      const targetZ = joint.tz + swayZ * swayGain + delayZ;
+      joint.vx += ((targetX - joint.x) * joint.stiffness + followX + velocityCarryX - joint.vx * joint.damping) * step;
+      joint.vz += ((targetZ - joint.z) * joint.stiffness + followZ + velocityCarryZ - joint.vz * joint.damping) * step;
+    });
+    for (let index = 0; index < joints.length; index++) {
+      const joint = joints[index];
+      const heightRatio = joints.length > 1 ? index / (joints.length - 1) : 0;
+      const limit = .12 + heightRatio * .105;
+      joint.x = clamp(joint.x + joint.vx * step, -limit, limit);
+      joint.z = clamp(joint.z + joint.vz * step, -limit, limit);
+    }
+  }
+  const friction = Math.exp(-dt * 10.5);
+  const biasFriction = Math.exp(-dt * 3.2);
+  for (let index = 0; index < joints.length; index++) {
+    const joint = joints[index];
+    const heightRatio = joints.length > 1 ? index / (joints.length - 1) : 0;
+    joint.slipX = clamp(joint.slipX + joint.slideX * (1 - friction) / 10.5, -.07, .07);
+    joint.slipZ = clamp(joint.slipZ + joint.slideZ * (1 - friction) / 10.5, -.07, .07);
+    joint.slideX *= friction;
+    joint.slideZ *= friction;
+    joint.biasX *= biasFriction;
+    joint.biasZ *= biasFriction;
+    peak = Math.max(peak, Math.hypot(joint.x, joint.z) * (1 + heightRatio * .85));
+  }
+  return peak;
+}
+
+function stepPhysics(time, dt) {
+  if (pulling && selected && game.phase === 'pull') pullBlock(dt * 3.4 * pulling);
+  landBlock(time);
+  refreshContacts();
+  updatePoses();
+  const balance = assessBalance();
+  const peak = stepJoints(dt);
+  updatePoses();
+  tension = Math.max(0, tension - dt * .73);
+  const overhang = balance.outside;
+  const risk = Math.max(0, .32 + overhang * 2.3) + tension + peak * 4;
+  // Removal alone doesn't topple the tower. Its weight must move beyond the
+  // supporting contact outline and stay there long enough to tip.
+  imbalance = Math.max(0, imbalance + (overhang > .044 ? dt * (1 + overhang * 3.2) : -dt * 2));
+  updateRisk(risk);
+  if (imbalance > .54) {
+    collapse(time, balance, collectBlocks(time));
+    return;
+  }
+}
+
+function tick(time) {
+  const dt = clamp((time - frameTime) / 1000, 0, .042);
+  frameTime = time;
+  if (playback) {
+    drawDailyReplay(time, dt);
+    requestAnimationFrame(tick);
+    return;
+  }
+  let blocks = [];
+  if (['pull', 'carry', 'place'].includes(game.phase)) {
+    stepPhysics(time, dt);
+    if (game.phase !== 'fall') blocks = collectBlocks(time);
+  }
+  if (game.phase === 'fall') {
+    blocks = fallFrame(time);
+    if (time - fallStart > 1450) {
+      game.phase = 'end';
+      held = null;
+      placement = null;
+      syncUI();
+      showEnd(true);
+    }
+  }
+  if (game.phase === 'end' && game.mode === 'daily' && !playback) blocks = completedTowerBlocks();
+  else if (game.phase === 'end' && falling.length) blocks = fallFrame(fallStart + 1450);
+  else if (game.phase === 'end') blocks = collectBlocks(time);
+  if (game.phase !== 'fall' && !(game.mode === 'daily' && game.phase === 'end' && !playback)) captureDailyFrame(time, blocks);
+  drawFrame(blocks, dt);
+  requestAnimationFrame(tick);
+}
+
+function pointOnCanvas(event) {
+  const box = canvas.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+
+function containsPoint(face, x, y) {
+  let inside = false;
+  for (let index = 0, previous = face.length - 1; index < face.length; previous = index++) {
+    const [a, b] = face[index];
+    const [c, d] = face[previous];
+    if ((b > y) !== (d > y) && x < (c - a) * (y - b) / (d - b) + a) inside = !inside;
+  }
+  return inside;
+}
+
+function hit(point) {
+  for (let index = drawables.length - 1; index >= 0; index--) {
+    const item = drawables[index];
+    if (item.faces.some(face => containsPoint(face, point.x, point.y))) return item.block;
+  }
+  return null;
+}
+
+function blockAxis() {
+  const { orientation } = game.tower[selected.row];
+  const [x, y] = project(1 - orientation, 0, orientation);
+  const [originX, originScreenY] = project(0, 0, 0);
+  const sx = x - originX;
+  const sy = y - originScreenY;
+  const length = Math.hypot(sx, sy);
+  return length < 1 ? [1, 0] : [sx / length, sy / length];
+}
+
+canvas.addEventListener('pointerdown', event => {
+  if (event.button !== 0) return;
+  const point = pointOnCanvas(event);
+  canvas.setPointerCapture(event.pointerId);
+  activePointers.set(event.pointerId, point);
+  if (activePointers.size > 1) {
+    const [first, second] = activePointers.values();
+    pinchSpan = Math.hypot(first.x - second.x, first.y - second.y);
+    pinchCenter = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+    canvasPointer = null;
+    return;
+  }
+  const block = hit(point);
+  let gesture = 'orbit';
+  if (block?.preview && game.phase === 'carry') gesture = 'carry';
+  if (block?.preview && game.phase === 'place') gesture = 'placement';
+  if (block && game.phase === 'pull') {
+    if (!grab(block.row, block.slot)) return;
+    gesture = 'pull';
+    pulling = null;
+  }
+  canvasPointer = { id: event.pointerId, ...point, start: point, gesture, dragged: false };
+});
+
+canvas.addEventListener('pointermove', event => {
+  const point = pointOnCanvas(event);
+  if (!activePointers.has(event.pointerId)) {
+    canvas.style.cursor = game.phase === 'place' && hit(point)?.preview ? 'pointer' : '';
+    return;
+  }
+  activePointers.set(event.pointerId, point);
+  if (activePointers.size > 1) {
+    const [first, second] = activePointers.values();
+    const span = Math.hypot(first.x - second.x, first.y - second.y);
+    const center = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+    autoView = false;
+    if (pinchSpan > 1) zoom = clamp(zoom * span / pinchSpan, ZOOM_MIN, ZOOM_MAX);
+    if (pinchCenter) panView(center.x - pinchCenter.x, center.y - pinchCenter.y);
+    pinchSpan = span;
+    pinchCenter = center;
+    return;
+  }
+  const pointer = canvasPointer;
+  if (pointer?.id !== event.pointerId) return;
+  const dx = point.x - pointer.x;
+  const dy = point.y - pointer.y;
+  if (!pointer.dragged && Math.hypot(point.x - pointer.start.x, point.y - pointer.start.y) < DRAG_THRESHOLD) return;
+  pointer.dragged = true;
+  pointer.x = point.x;
+  pointer.y = point.y;
+  if (pointer.gesture === 'pull' && selected && game.phase === 'pull') {
+    const [axisX, axisY] = blockAxis();
+    pullBlock((dx * axisX + dy * axisY) / (scale * .76));
+  } else if (pointer.gesture === 'orbit') {
+    autoView = false;
+    rotation -= dx * .009;
+    pitch = clamp(pitch + dy * .002, .14, .60);
+  } else if (pointer.gesture === 'carry' && game.phase === 'carry') {
+    dragCarry(dx, dy);
+  } else if (pointer.gesture === 'placement' && game.phase === 'place') {
+    dragPlacement(dx, dy);
+  }
+});
+
+function endPointer(event) {
+  activePointers.delete(event.pointerId);
+  if (activePointers.size < 2) {
+    pinchSpan = 0;
+    pinchCenter = null;
+  }
+  const pointer = canvasPointer;
+  if (pointer?.id !== event.pointerId) return;
+  canvasPointer = null;
+  if (event.type === 'pointerup' && pointer.gesture === 'placement' && !pointer.dragged && game.phase === 'place') {
+    const point = pointOnCanvas(event);
+    const movement = Math.hypot(point.x - pointer.start.x, point.y - pointer.start.y);
+    if (movement < DRAG_THRESHOLD && hit(point)?.preview) {
+      placeBlock();
+      return;
+    }
+  }
+  saveDaily();
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('lostpointercapture', endPointer);
+canvas.addEventListener('wheel', event => {
+  event.preventDefault();
+  autoView = false;
+  zoom = clamp(zoom * Math.exp(-event.deltaY * .0014), ZOOM_MIN, ZOOM_MAX);
+}, { passive: false });
+
+canvas.addEventListener('keydown', event => {
+  const { key } = event;
+  const directions = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 };
+  if (key in directions) {
+    event.preventDefault();
+    if (game.phase === 'carry') {
+      const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+      dragCarry(horizontal ? directions[key] * scale * .45 : 0,
+        horizontal ? 0 : directions[key] * scale * .52);
+    } else if (game.phase === 'place') {
+      if (key === 'ArrowLeft' || key === 'ArrowRight') moveBlock(directions[key]);
+      else {
+        adjustPlacement(0, directions[key] * .24);
+        saveDaily();
+      }
+    } else {
+      panView(...panFromKey(key));
+    }
+  } else if (key === 'Enter' || key === ' ') {
+    event.preventDefault();
+    action();
+  } else if (key.toLowerCase() === 'n') {
+    nudge();
+  } else if (key === '+' || key === '-') {
+    autoView = false;
+    zoom = clamp(zoom * (key === '+' ? 1.15 : 1 / 1.15), ZOOM_MIN, ZOOM_MAX);
+  }
+});
+
+function openDialog(title, content, actions = []) {
+  const dialog = byId('dialog');
+  dialogFocus = document.activeElement;
+  dialog.className = title === 'How to play' ? 'help-dialog' : '';
+  byId('dialog-title').textContent = title;
+  byId('dialog-copy').innerHTML = content;
+  byId('dialog-actions').replaceChildren(...actions.map(({ label, run, primary }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.className = primary ? 'primary' : 'secondary';
+    button.addEventListener('click', () => {
+      closeDialog();
+      run();
+    });
+    return button;
+  }));
+  dialog.showModal();
+}
+
+function closeDialog() {
+  const dialog = byId('dialog');
+  if (!dialog.open) return;
+  if (!dialog.classList.contains('help-dialog')) {
+    dialog.close();
+    return;
+  }
+  if (dialog.classList.contains('is-closing')) return;
+  dialog.classList.add('is-closing');
+  setTimeout(() => {
+    if (dialog.open) dialog.close();
+  }, 180);
+}
+
+function switchMode(mode) {
+  if (game.mode === mode && (mode !== 'daily' || game.date === day())) {
+    if (playback) exitDailyReplay();
+    return;
+  }
+  saveDaily();
+  if (mode === 'local') {
+    openDialog('Pass & Play', `
+      <form class="player-setup" id="player-setup">
+        <p>Share this device and pass it after each successful move.</p>
+        <label class="player-number">Number of players
+          <input id="player-count" aria-label="Number of players" type="number" inputmode="numeric" min="2" step="1" value="2" required>
+        </label>
+        <button class="primary" type="submit">Start game</button>
+      </form>`);
+    const field = byId('player-count');
+    byId('player-setup').addEventListener('submit', event => {
+      event.preventDefault();
+      if (!field.reportValidity()) return;
+      byId('dialog').close();
+      start('local', normalizePlayers(field.valueAsNumber));
+    });
+    field.focus();
+    field.select();
+  } else if (mode === 'daily') {
+    const result = readDailyResult();
+    if (result) progress.daily = result;
+    start('daily', 1, result ? structuredClone(result) : null);
+  } else {
+    start(mode);
+  }
+}
+
+function resetGame() {
+  start(game.mode, game.players);
+  requestAnimationFrame(() => centerView());
+}
+
+document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => switchMode(button.dataset.mode)));
+byId('zoom-out').addEventListener('click', () => { autoView = false; zoom = clamp(zoom / 1.15, ZOOM_MIN, ZOOM_MAX); });
+byId('zoom-in').addEventListener('click', () => { autoView = false; zoom = clamp(zoom * 1.15, ZOOM_MIN, ZOOM_MAX); });
+byId('center').addEventListener('click', () => centerView());
+document.addEventListener('keydown', event => {
+  const movement = panFromKey(event.key);
+  if (!movement || event.target === canvas || event.target.closest('dialog, input, button')) return;
+  event.preventDefault();
+  panView(...movement);
+});
+byId('sound').addEventListener('click', () => {
+  progress.muted = !progress.muted;
+  updateSound();
+  persist();
+  tone(500, .1);
+});
+byId('help').addEventListener('click', () => openDialog('How to play',
+  '<ol><li><strong>Pull.</strong> Tap a block below the locked top three layers. Drag along its length to slide it out.</li><li><strong>Place.</strong> Drag the extracted block up to the top and let the game turn it. Drag it into position, let go, then click the block to drop it. The game lines up the blocks automatically.</li><li><strong>Keep going.</strong> The turn advances once the block lands. The tower keeps wobbling and can still fall.</li></ol><p>Drag empty space to orbit. While carrying or placing, you can also drag the stack to orbit. Scroll or pinch to zoom. With the arena focused, use Enter to act, the arrow keys to pan or place, and N to nudge a gripped block.</p>'));
+byId('restart').addEventListener('click', () => {
+  if (game.mode === 'daily' && game.started) return;
+  openDialog('Restart game', '<p>Start over with a fresh tower and reset this run.</p>',
+    [{ label: 'Keep playing', run: () => {} }, { label: 'Restart', primary: true, run: resetGame }]);
+});
+byId('close-dialog').addEventListener('click', closeDialog);
+byId('dialog').addEventListener('pointerdown', event => {
+  const dialog = event.currentTarget;
+  if (!dialog.open || !dialog.classList.contains('help-dialog')) return;
+  const box = dialog.getBoundingClientRect();
+  const inside = event.clientX >= box.left && event.clientX <= box.right &&
+    event.clientY >= box.top && event.clientY <= box.bottom;
+  if (!inside) closeDialog();
+});
+byId('dialog').addEventListener('cancel', event => {
+  if (!byId('dialog').classList.contains('help-dialog')) return;
+  event.preventDefault();
+  closeDialog();
+});
+byId('dialog').addEventListener('close', () => {
+  byId('dialog').className = '';
+  dialogFocus?.focus();
+});
+byId('rematch').addEventListener('click', () => {
+  if (game.mode === 'daily') switchMode('solo');
+  else start(game.mode, game.players);
+  canvas.focus({ preventScroll: true });
+});
+byId('daily-replay').addEventListener('click', viewDailyReplay);
+byId('replay-exit').addEventListener('click', exitDailyReplay);
+byId('replay-toggle').addEventListener('click', () => {
+  if (!playback) return;
+  if (playback.paused) {
+    if (playback.elapsed >= playback.duration) playback.elapsed = 0;
+    playback.paused = false;
+    playback.start = now() - playback.elapsed;
+  } else {
+    playback.paused = true;
+  }
+  updateReplayControls();
+});
+byId('replay-scrubber').addEventListener('pointerdown', () => {
+  if (!playback) return;
+  playback.wasPaused = playback.paused;
+  playback.seeking = true;
+  playback.paused = true;
+});
+byId('replay-scrubber').addEventListener('input', event => {
+  if (!playback) return;
+  setReplayElapsed(event.target.valueAsNumber, true);
+});
+for (const type of ['pointerup', 'pointercancel', 'change']) {
+  byId('replay-scrubber').addEventListener(type, event => {
+    if (!playback) return;
+    const wasPaused = playback.wasPaused ?? true;
+    setReplayElapsed(event.target.valueAsNumber, wasPaused);
+    playback.seeking = false;
+    playback.wasPaused = undefined;
+    if (!wasPaused) playback.start = now() - playback.elapsed;
+  });
+}
+window.addEventListener('pagehide', () => {
+  saveDaily();
+  checkpointRecording(true);
+});
+window.addEventListener('storage', event => {
+  if (event.key !== storeKey) return;
+  const result = readDailyResult();
+  if (!result) return;
+  progress.daily = result;
+  if (result.phase === 'end' && game.mode === 'daily' && !['fall', 'end'].includes(game.phase)) {
+    dailyRecording = null;
+    start('daily', 1, structuredClone(result));
+  } else {
+    updateDailyTab();
+  }
+});
+
+updateSound();
+if (progress.resumeDaily) {
+  start('daily', 1, progress.daily?.date === day() ? structuredClone(progress.daily) : null);
+} else {
+  start('solo');
+}
+applySplit(progress.splitRatio);
+resize();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
