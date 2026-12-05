@@ -475,6 +475,21 @@ function sendOnline(type, payload = {}) {
   return true;
 }
 
+
+async function readApiResponse(response, fallback) {
+  const text = await response.text();
+  let body = null;
+  if (text) {
+    try { body = JSON.parse(text); }
+    catch {
+      if (!response.ok) throw new Error(`${fallback}. The multiplayer backend is not responding at this address.`);
+      throw new Error('The multiplayer backend returned an unreadable response.');
+    }
+  }
+  if (!response.ok) throw new Error(body?.error || fallback);
+  return body || {};
+}
+
 function pushOnlineState(action = 'update', options = {}) {
   if (!onlineConnected() || online.applyingRemote) return;
   const state = onlineSnapshot();
@@ -592,8 +607,7 @@ async function createOnlineRoom(name) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name: online.name })
   });
-  if (!response.ok) throw new Error((await response.json()).error || 'Could not create room');
-  const data = await response.json();
+  const data = await readApiResponse(response, 'Could not create room');
   connectOnline(data.roomCode, data.playerId, online.name);
 }
 
@@ -611,8 +625,7 @@ async function joinOnlineRoom(roomCode, name) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name: online.name, playerId: progress.onlinePlayerId || '' })
   });
-  if (!response.ok) throw new Error((await response.json()).error || 'Could not join room');
-  const data = await response.json();
+  const data = await readApiResponse(response, 'Could not join room');
   connectOnline(data.roomCode, data.playerId, online.name);
 }
 
