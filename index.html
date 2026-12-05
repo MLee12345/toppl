@@ -197,7 +197,7 @@
       <div class="game-toolbar">
         <nav class="modes" aria-label="Game modes">
           <button class="mode" type="button" data-mode="solo" aria-pressed="true">Solo Endless</button>
-          <button class="mode" type="button" data-mode="local" aria-pressed="false">Pass &amp; Play</button>
+          <button class="mode" type="button" data-mode="online" aria-pressed="false">Online Multiplayer</button>
           <button class="mode daily-mode" type="button" data-mode="daily" aria-pressed="false" title="One attempt per day"><span>Daily Tower</span><small id="daily-moves" hidden></small></button>
         </nav>
       </div>
@@ -310,7 +310,7 @@ function paintIcon(icon) {
 document.querySelectorAll('canvas[data-icon]').forEach(paintIcon);
 
 const storeKey = 'toppl-progress-v1';
-let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5 };
+let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5, onlineName: '', onlinePlayerId: '', onlineRoomCode: '' };
 try {
   const saved = JSON.parse(localStorage.getItem(storeKey));
   if (saved) Object.assign(progress, saved);
@@ -403,13 +403,217 @@ let drawables = [], canvasPointer = null, activePointers = new Map(), pinchSpan 
 let audio, pulling = null, lastCountdown = null;
 let dialogFocus = null, lastDailySave = 0;
 let dailyRecording = null, playback = null, recordingDatabase;
+let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, pendingStateAt: 0 };
 
 function moveCount(moves) {
   return `${moves} ${moves === 1 ? 'move' : 'moves'}`;
 }
 
-function normalizePlayers(players) {
-  return Math.max(2, Math.floor(Number(players) || 2));
+function copyGameState(source = game) {
+  if (!source) return null;
+  try { return structuredClone(source); }
+  catch { return JSON.parse(JSON.stringify(source)); }
+}
+
+function cleanRoomCode(code) {
+  return String(code || '').replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 8);
+}
+
+function escapeHtml(value) {
+  return String(value || '').replace(/[&<>\"]/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;'
+  }[character]));
+}
+
+function onlineActive() {
+  return game?.mode === 'online';
+}
+
+function onlineConnected() {
+  return onlineActive() && online.socket?.readyState === WebSocket.OPEN && online.room;
+}
+
+function currentTurnPlayer() {
+  return online.room?.players?.find(player => player.id === online.room.turnPlayerId) || null;
+}
+
+function onlineIsHost() {
+  return !onlineActive() || !online.room?.hostId || online.room.hostId === online.playerId;
+}
+
+function onlineCanControl() {
+  return !onlineActive() || (onlineConnected() && online.room.turnPlayerId === online.playerId && !online.applyingRemote);
+}
+
+function onlineStatusText() {
+  if (!onlineActive()) return '';
+  if (online.connecting) return 'Connecting room…';
+  if (!online.room) return 'Create or join a room.';
+  const room = `Room ${online.room.code}`;
+  const players = online.room.players || [];
+  const names = players.map(player => player.id === online.playerId ? `${player.name} (you)` : player.name).join(', ');
+  const turn = currentTurnPlayer();
+  const turnText = turn ? `${turn.id === online.playerId ? 'Your' : `${turn.name}’s`} turn` : 'Waiting for turn';
+  return `${room} · ${turnText}${names ? ` · ${names}` : ''}`;
+}
+
+function onlineSnapshot() {
+  const snapshot = copyGameState();
+  if (!snapshot) return null;
+  snapshot.mode = 'online';
+  snapshot.players = Math.max(1, online.room?.players?.length || snapshot.players || 1);
+  snapshot.held = held ? { ...held } : null;
+  snapshot.placement = placement ? { ...placement } : null;
+  snapshot.carry = carry ? { ...carry } : null;
+  snapshot.pullState = selected ? { selected: { ...selected }, slide } : null;
+  return snapshot;
+}
+
+function sendOnline(type, payload = {}) {
+  if (online.socket?.readyState !== WebSocket.OPEN) return false;
+  online.socket.send(JSON.stringify({ type, ...payload }));
+  return true;
+}
+
+function pushOnlineState(action = 'update', options = {}) {
+  if (!onlineConnected() || online.applyingRemote) return;
+  const state = onlineSnapshot();
+  if (!state) return;
+  if (options.reset) {
+    sendOnline('game.reset', { state });
+    return;
+  }
+  sendOnline('state.update', { state, action, force: Boolean(options.force) });
+  if (options.advance) sendOnline('turn.advance');
+}
+
+function queueOnlineState(action = 'update') {
+  if (!onlineConnected() || online.applyingRemote || !onlineCanControl()) return;
+  const time = now();
+  if (time - online.pendingStateAt < 90) return;
+  online.pendingStateAt = time;
+  pushOnlineState(action);
+}
+
+function leaveOnline() {
+  if (online.socket) {
+    online.socket.onclose = null;
+    online.socket.close();
+  }
+  online.socket = null;
+  online.room = null;
+  online.connecting = false;
+}
+
+function applyOnlineRoom(room) {
+  if (!room) return;
+  online.room = room;
+  online.roomCode = room.code || online.roomCode;
+  progress.onlineRoomCode = online.roomCode;
+  persist();
+  syncUI();
+}
+
+function applyOnlineState(state) {
+  if (!state) return;
+  online.applyingRemote = true;
+  const restored = copyGameState(state);
+  restored.mode = 'online';
+  start('online', restored.players || 1, restored);
+  online.applyingRemote = false;
+  syncUI();
+}
+
+function handleOnlineMessage(message) {
+  if (!message || !message.type) return;
+  if (message.type === 'room.joined') {
+    online.playerId = message.playerId || online.playerId;
+    progress.onlinePlayerId = online.playerId;
+    online.connecting = false;
+    applyOnlineRoom(message.room);
+    if (message.room?.state) applyOnlineState(message.room.state);
+    else if (message.room?.hostId === online.playerId) pushOnlineState('init', { force: true });
+    return;
+  }
+  if (message.type === 'room.presence' || message.type === 'turn.update') {
+    applyOnlineRoom(message.room);
+    return;
+  }
+  if (message.type === 'state.update' || message.type === 'game.reset') {
+    applyOnlineRoom(message.room);
+    if (message.playerId !== online.playerId || message.type === 'game.reset') applyOnlineState(message.state);
+    return;
+  }
+  if (message.type === 'room.error') {
+    byId('game-status').textContent = message.message || 'Online room error.';
+  }
+}
+
+function connectOnline(roomCode, playerId, name) {
+  if (!roomCode || !playerId) return;
+  if (online.socket) online.socket.close();
+  online.roomCode = cleanRoomCode(roomCode);
+  online.playerId = playerId;
+  online.name = String(name || 'Player').trim().slice(0, 24) || 'Player';
+  online.connecting = true;
+  progress.onlineRoomCode = online.roomCode;
+  progress.onlinePlayerId = online.playerId;
+  progress.onlineName = online.name;
+  persist();
+  syncUI();
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const params = new URLSearchParams({ room: online.roomCode, playerId: online.playerId, name: online.name });
+  const socket = new WebSocket(`${protocol}//${location.host}/ws?${params}`);
+  online.socket = socket;
+  socket.addEventListener('message', event => {
+    try { handleOnlineMessage(JSON.parse(event.data)); } catch {}
+  });
+  socket.addEventListener('open', () => {
+    online.connecting = false;
+    syncUI();
+  });
+  socket.addEventListener('close', () => {
+    if (online.socket !== socket) return;
+    online.socket = null;
+    online.connecting = false;
+    syncUI();
+  });
+}
+
+async function createOnlineRoom(name) {
+  online.name = String(name || 'Player').trim().slice(0, 24) || 'Player';
+  progress.onlineName = online.name;
+  persist();
+  start('online');
+  online.connecting = true;
+  syncUI();
+  const response = await fetch('/api/rooms', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: online.name })
+  });
+  if (!response.ok) throw new Error((await response.json()).error || 'Could not create room');
+  const data = await response.json();
+  connectOnline(data.roomCode, data.playerId, online.name);
+}
+
+async function joinOnlineRoom(roomCode, name) {
+  const code = cleanRoomCode(roomCode);
+  if (!code) throw new Error('Enter a room code.');
+  online.name = String(name || 'Player').trim().slice(0, 24) || 'Player';
+  progress.onlineName = online.name;
+  persist();
+  start('online');
+  online.connecting = true;
+  syncUI();
+  const response = await fetch(`/api/rooms/${encodeURIComponent(code)}/join`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: online.name, playerId: progress.onlinePlayerId || '' })
+  });
+  if (!response.ok) throw new Error((await response.json()).error || 'Could not join room');
+  const data = await response.json();
+  connectOnline(data.roomCode, data.playerId, online.name);
 }
 
 function todaysResult() {
@@ -513,10 +717,9 @@ function completedTowerBlocks() {
 function start(mode, players = 1, restore = null) {
   const date = day();
   game = restore || {
-    mode, players: mode === 'local' ? normalizePlayers(players) : players, date, tower: mode === 'daily' ? dailyTower(date) : resetTower(), moves: 0, score: 0, player: 1,
+    mode, players, date, tower: mode === 'daily' ? dailyTower(date) : resetTower(), moves: 0, score: 0, player: 1,
     phase: 'pull', started: false
   };
-  if (game.mode === 'local') game.players = normalizePlayers(game.players);
   playback = null;
   if (mode === 'daily') getDailyRecording(date);
   if (restore && restore.phase === 'settle') restore.phase = 'pull';
@@ -551,8 +754,8 @@ function start(mode, players = 1, restore = null) {
   canvasPointer = null;
   pinchSpan = 0;
   pinchCenter = null;
-  centerView();
-  pendingInitialFit = true;
+  if (!online.applyingRemote) centerView();
+  pendingInitialFit = !online.applyingRemote;
   visibleHeight = Math.max(game.tower.length, MIN_FRAMED_LAYERS) * RISE;
   updateRisk(game.phase === 'end' ? 1 : 0);
   syncUI();
@@ -692,14 +895,15 @@ function tone(frequency, duration = .13, type = 'sine', volume = .06) {
 }
 
 function syncUI() {
-  const { mode, phase, player } = game;
+  const { mode, phase } = game;
   document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
   const localTurn = byId('local-turn');
-  localTurn.hidden = mode !== 'local' || phase === 'end' || phase === 'fall';
-  localTurn.textContent = localTurn.hidden ? '' : `Player ${player}’s turn`;
+  localTurn.hidden = mode !== 'online' || phase === 'end' || phase === 'fall';
+  localTurn.textContent = localTurn.hidden ? '' : onlineStatusText();
   updateDailyTab();
-  byId('restart').disabled = mode === 'daily' && game.started;
-  byId('restart').title = byId('restart').disabled ? 'Daily Tower allows one attempt' : 'Restart game';
+  const restartDisabled = (mode === 'daily' && game.started) || (mode === 'online' && !onlineIsHost());
+  byId('restart').disabled = restartDisabled;
+  byId('restart').title = mode === 'daily' && game.started ? 'Daily Tower allows one attempt' : mode === 'online' && !onlineIsHost() ? 'Only the room host can restart' : 'Restart game';
   byId('end-screen').hidden = true;
   byId('replay-controls').hidden = true;
   document.querySelector('.view-actions').hidden = mode === 'daily' && phase === 'end';
@@ -713,7 +917,8 @@ function syncUI() {
   }[phase] || '';
   byId('game-status').textContent = {
     pull: selected ? 'Block selected. Drag it or press Enter to pull.' :
-      mode === 'daily' ? 'Daily Tower. Make as many successful moves as you can. One attempt per day.' : 'Your move. The top three layers are locked.',
+      mode === 'daily' ? 'Daily Tower. Make as many successful moves as you can. One attempt per day.' :
+      mode === 'online' && !onlineCanControl() ? `${currentTurnPlayer()?.name || 'Another player'} is moving.` : 'Your move. The top three layers are locked.',
     carry: 'Block out. Drag it up to the tower, or press Enter to bring it to the top.',
     place: 'Block above the tower. Drag to position it, then click it to drop.',
     fall: 'Tower collapsing.',
@@ -738,7 +943,7 @@ function canPull(row, slot) {
 }
 
 function grab(row, slot) {
-  if (game.phase !== 'pull' || !canPull(row, slot)) return false;
+  if (!onlineCanControl() || game.phase !== 'pull' || !canPull(row, slot)) return false;
   if (selected?.row === row && selected?.slot === slot) return true;
   if (Math.abs(slide) > .2) tension += .09;
   pulling = null;
@@ -765,7 +970,7 @@ function suggestBlock() {
 }
 
 function pullBlock(delta) {
-  if (!selected || game.phase !== 'pull') return;
+  if (!onlineCanControl() || !selected || game.phase !== 'pull') return;
   if (game.mode === 'daily' && !game.started) {
     const existing = readDailyResult();
     if (existing?.started) {
@@ -801,10 +1006,11 @@ function pullBlock(delta) {
     saveDaily();
   }
   if (Math.abs(slide) >= PULL_DISTANCE) extract();
+  else queueOnlineState('pull');
 }
 
 function nudge() {
-  if (!selected || game.phase !== 'pull' || selected.nudges >= 3) return;
+  if (!onlineCanControl() || !selected || game.phase !== 'pull' || selected.nudges >= 3) return;
   selected.nudges++;
   tension += .045;
   pullBlock((Math.sign(slide) || 1) * .19);
@@ -836,6 +1042,7 @@ function extract() {
   navigator.vibrate?.(18);
   syncUI();
   saveDaily();
+  pushOnlineState('extract');
 }
 
 function placementTarget() {
@@ -910,15 +1117,17 @@ function dragCarry(dx, dy) {
 }
 
 function dockBlock() {
+  if (!onlineCanControl()) return;
   docking = { from: carriedBlock(), start: now() };
   carry = null;
   game.phase = 'place';
   syncUI();
   saveDaily();
+  pushOnlineState('dock');
 }
 
 function placeBlock() {
-  if (game.phase !== 'place') return;
+  if (!onlineCanControl() || game.phase !== 'place') return;
   const target = placementTarget();
   const block = { ...held, shift: target.shift };
   const from = previewBlock();
@@ -934,6 +1143,7 @@ function placeBlock() {
   lastCountdown = null;
   syncUI();
   saveDaily();
+  pushOnlineState('drop');
 }
 
 function landBlock(time) {
@@ -955,7 +1165,6 @@ function finishTurn() {
     progress.best = game.score;
     persist();
   }
-  if (game.mode === 'local') game.player = game.player % game.players + 1;
   game.phase = 'pull';
   held = null;
   placement = null;
@@ -963,9 +1172,11 @@ function finishTurn() {
   syncUI();
   saveDaily();
   tone(500, .15);
+  pushOnlineState('move', { advance: true });
 }
 
 function action() {
+  if (!onlineCanControl()) return;
   if (game.phase === 'pull') {
     if (selected) pulling = Math.sign(slide) || 1;
     else suggestBlock();
@@ -1707,15 +1918,13 @@ function fallFrame(time) {
 }
 
 function showEnd(focus) {
-  const { mode, player, players, moves } = game;
-  const otherPlayer = player === 1 ? 2 : 1;
-  byId('end-title').textContent = mode === 'daily' ? `Daily result: ${moveCount(moves)}` :
-    mode === 'local' && players === 2 ? `Player ${otherPlayer} wins!` : 'Tower down!';
-  byId('end-detail').textContent = mode === 'daily' ? 'Today’s attempt is complete.' : mode === 'local'
-    ? `Player ${player} toppled the tower after ${moves} successful ${moves === 1 ? 'move' : 'moves'}.`
+  const { mode, moves } = game;
+  byId('end-title').textContent = mode === 'daily' ? `Daily result: ${moveCount(moves)}` : 'Tower down!';
+  byId('end-detail').textContent = mode === 'daily' ? 'Today’s attempt is complete.' : mode === 'online'
+    ? `${moveCount(moves)} before the tower fell.`
     : `${game.tower.length} layers · ${moves} successful ${moves === 1 ? 'move' : 'moves'}.`;
   byId('end-screen').classList.toggle('daily-result', mode === 'daily');
-  byId('rematch').textContent = mode === 'daily' ? 'Play Solo Endless' : 'Play again';
+  byId('rematch').textContent = mode === 'daily' ? 'Play Solo Endless' : mode === 'online' && !onlineIsHost() ? 'Waiting for host' : 'Play again';
   const replay = byId('daily-replay');
   replay.hidden = true;
   if (mode === 'daily') {
@@ -1857,6 +2066,7 @@ function tick(time) {
       placement = null;
       syncUI();
       showEnd(true);
+      pushOnlineState('fall');
     }
   }
   if (game.phase === 'end' && game.mode === 'daily' && !playback) blocks = completedTowerBlocks();
@@ -1914,9 +2124,9 @@ canvas.addEventListener('pointerdown', event => {
   }
   const block = hit(point);
   let gesture = 'orbit';
-  if (block?.preview && game.phase === 'carry') gesture = 'carry';
-  if (block?.preview && game.phase === 'place') gesture = 'placement';
-  if (block && game.phase === 'pull') {
+  if (onlineCanControl() && block?.preview && game.phase === 'carry') gesture = 'carry';
+  if (onlineCanControl() && block?.preview && game.phase === 'place') gesture = 'placement';
+  if (onlineCanControl() && block && game.phase === 'pull') {
     if (!grab(block.row, block.slot)) return;
     gesture = 'pull';
     pulling = null;
@@ -1997,6 +2207,7 @@ canvas.addEventListener('keydown', event => {
   const directions = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 };
   if (key in directions) {
     event.preventDefault();
+    if (!onlineCanControl() && ['carry', 'place', 'pull'].includes(game.phase)) return;
     if (game.phase === 'carry') {
       const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
       dragCarry(horizontal ? directions[key] * scale * .45 : 0,
@@ -2061,24 +2272,42 @@ function switchMode(mode) {
     return;
   }
   saveDaily();
-  if (mode === 'local') {
-    openDialog('Pass & Play', `
-      <form class="player-setup" id="player-setup">
-        <p>Share this device and pass it after each successful move.</p>
-        <label class="player-number">Number of players
-          <input id="player-count" aria-label="Number of players" type="number" inputmode="numeric" min="2" step="1" value="2" required>
+  if (mode !== 'online' && onlineActive()) leaveOnline();
+  if (mode === 'online') {
+    const defaultName = escapeHtml(progress.onlineName || `Player ${Math.floor(Math.random() * 90) + 10}`);
+    const defaultCode = escapeHtml(progress.onlineRoomCode || '');
+    openDialog('Online Multiplayer', `
+      <form class="player-setup" id="online-setup">
+        <p>Create a room, then send the room code to someone else. Join works from any computer using the same deployed Toppl site.</p>
+        <label class="player-number">Your name
+          <input id="online-name" aria-label="Your name" type="text" maxlength="24" value="${defaultName}" required>
         </label>
-        <button class="primary" type="submit">Start game</button>
+        <label class="player-number">Room code
+          <input id="online-code" aria-label="Room code" type="text" maxlength="8" value="${defaultCode}" placeholder="ABCDE">
+        </label>
+        <p id="online-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="secondary" type="button" id="join-room">Join room</button>
+          <button class="primary" type="button" id="create-room">Create room</button>
+        </div>
       </form>`);
-    const field = byId('player-count');
-    byId('player-setup').addEventListener('submit', event => {
-      event.preventDefault();
-      if (!field.reportValidity()) return;
-      byId('dialog').close();
-      start('local', normalizePlayers(field.valueAsNumber));
-    });
-    field.focus();
-    field.select();
+    const nameField = byId('online-name');
+    const codeField = byId('online-code');
+    const error = byId('online-error');
+    const run = async task => {
+      error.hidden = true;
+      try {
+        await task();
+        byId('dialog').close();
+      } catch (caught) {
+        error.textContent = caught.message || 'Could not connect.';
+        error.hidden = false;
+      }
+    };
+    byId('create-room').addEventListener('click', () => run(() => createOnlineRoom(nameField.value)));
+    byId('join-room').addEventListener('click', () => run(() => joinOnlineRoom(codeField.value, nameField.value)));
+    nameField.focus();
+    nameField.select();
   } else if (mode === 'daily') {
     const result = readDailyResult();
     if (result) progress.daily = result;
@@ -2089,8 +2318,10 @@ function switchMode(mode) {
 }
 
 function resetGame() {
-  start(game.mode, game.players);
+  const mode = game.mode;
+  start(mode, game.players);
   requestAnimationFrame(() => centerView());
+  if (mode === 'online') pushOnlineState('reset', { reset: true });
 }
 
 document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => switchMode(button.dataset.mode)));
@@ -2112,7 +2343,7 @@ byId('sound').addEventListener('click', () => {
 byId('help').addEventListener('click', () => openDialog('How to play',
   '<ol><li><strong>Pull.</strong> Tap a block below the locked top three layers. Drag along its length to slide it out.</li><li><strong>Place.</strong> Drag the extracted block up to the top and let the game turn it. Drag it into position, let go, then click the block to drop it. The game lines up the blocks automatically.</li><li><strong>Keep going.</strong> The turn advances once the block lands. The tower keeps wobbling and can still fall.</li></ol><p>Drag empty space to orbit. While carrying or placing, you can also drag the stack to orbit. Scroll or pinch to zoom. With the arena focused, use Enter to act, the arrow keys to pan or place, and N to nudge a gripped block.</p>'));
 byId('restart').addEventListener('click', () => {
-  if (game.mode === 'daily' && game.started) return;
+  if ((game.mode === 'daily' && game.started) || (game.mode === 'online' && !onlineIsHost())) return;
   openDialog('Restart game', '<p>Start over with a fresh tower and reset this run.</p>',
     [{ label: 'Keep playing', run: () => {} }, { label: 'Restart', primary: true, run: resetGame }]);
 });
@@ -2136,7 +2367,10 @@ byId('dialog').addEventListener('close', () => {
 });
 byId('rematch').addEventListener('click', () => {
   if (game.mode === 'daily') switchMode('solo');
-  else start(game.mode, game.players);
+  else if (game.mode === 'online') {
+    if (!onlineIsHost()) return;
+    resetGame();
+  } else start(game.mode, game.players);
   canvas.focus({ preventScroll: true });
 });
 byId('daily-replay').addEventListener('click', viewDailyReplay);
