@@ -135,39 +135,21 @@
   }
   dialog { width: min(415px, calc(100% - 28px)); border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); padding: 16px; }
   dialog::backdrop { background: #25252065; }
-  dialog.online-dialog { width: min(520px, calc(100% - 28px)); overflow: visible; padding: 0; background: transparent; border: 0; }
-  dialog.online-dialog::backdrop { background: #f6f5f078; backdrop-filter: blur(.8px); }
-  dialog.online-dialog::before {
-    content: "";
-    position: fixed;
-    z-index: -1;
-    left: 50%;
-    top: 50%;
-    width: min(220px, 40vw);
-    height: min(520px, 76vh);
-    transform: translate(-50%, -46%);
-    opacity: .24;
-    border-radius: 8px;
-    background:
-      repeating-linear-gradient(0deg, #d8b47d 0 26px, #cfa870 26px 28px, transparent 28px 30px),
-      repeating-linear-gradient(90deg, transparent 0 32%, #9b744321 32% 33%, transparent 33% 66%, #9b744321 66% 67%, transparent 67% 100%);
-    box-shadow: 0 24px 56px #2f2e2428;
-    pointer-events: none;
-  }
-  .online-card { position: relative; z-index: 1; background: #fcfbf7f4; border: 1px solid var(--line); border-radius: 8px; padding: 28px; text-align: center; box-shadow: 0 18px 48px #2f2e241f; }
-  .online-card .dialog-head { justify-content: center; margin: 0 0 9px; }
-  .online-card #close-dialog { position: absolute; right: 12px; top: 12px; }
-  .online-lede { max-width: 330px; margin: 0 auto 18px; }
-  .online-setup { display: grid; gap: 14px; text-align: left; }
+  dialog.online-dialog { width: min(430px, calc(100% - 28px)); padding: 0; background: transparent; border: 0; }
+  dialog.online-dialog::backdrop { background: #25252065; }
+  .online-card { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 18px; box-shadow: 0 18px 48px #2f2e241f; }
+  .online-card .dialog-head { margin-bottom: 8px; }
+  .online-card .dialog-head h2 { font-size: 24px; }
+  .online-lede { margin: 0 0 14px; }
+  .online-setup { display: grid; gap: 12px; }
   .online-field { display: grid; gap: 6px; color: var(--ink); font-size: 12px; font-weight: 700; }
-  .online-field input { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; background: var(--paper); color: var(--ink); font: inherit; font-size: 18px; font-weight: 750; letter-spacing: .02em; text-transform: uppercase; }
-  .online-field:first-of-type input { text-transform: none; letter-spacing: 0; }
-  .online-choice { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
-  .online-choice::before, .online-choice::after { content: ""; height: 1px; background: var(--line); }
-  .online-choice span { color: var(--muted); font-size: 12px; font-weight: 700; }
-  .online-setup .primary, .online-setup .secondary { width: 100%; min-height: 46px; }
-  .online-error { color: #a53c31; text-align: center; font-size: 13px; }
-
+  .online-field input { width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 6px; padding: 0 11px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 700; }
+  .online-field input:focus-visible { outline: 0; border-color: #7d7a6f; box-shadow: 0 0 0 2px #7d7a6f24; }
+  .room-code-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+  .room-code-row .secondary { min-height: 42px; }
+  .online-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .online-actions button { min-height: 42px; }
+  .online-error { margin: 0; color: #a53c31; text-align: center; font-size: 13px; }
   dialog.help-dialog[open] { animation: help-in .18s ease-out both; }
   dialog.help-dialog.is-closing { animation: help-out .16s ease-in both; }
   @keyframes help-in {
@@ -1696,7 +1678,17 @@ function drawFrame(blocks, dt, recordingFrame = null) {
   drawables = [];
   const sin = Math.sin(rotation), cos = Math.cos(rotation);
   const loose = recordingFrame?.loose ?? (game.phase === 'fall' || (game.phase === 'end' && !dailyResultTower));
-  const order = blocks.map(block => {
+  let renderBlocks = blocks;
+  if (!recordingFrame && game.phase === 'place') {
+    const target = placementTarget();
+    if (placementShadowVisible(target)) {
+      const center = centerOf(target, target.slot, target.shift);
+      const angle = target.orientation * Math.PI / 2;
+      renderBlocks = [...blocks, { ...held, ...center, angle, pose: poses[target.row] || poses.at(-1),
+        y: target.row * RISE + .007 - BLOCK_HEIGHT, row: target.row, ghost: true }];
+    }
+  }
+  const order = renderBlocks.map(block => {
     const [x, y, z] = transform(block.pose || IDENTITY, block.x, block.y + BLOCK_HEIGHT / 2, block.z);
     const depth = (x + (block.dx || 0)) * sin + (z + (block.dz || 0)) * cos;
     return { block, depth, layer: loose ? depth + (y + (block.dy || 0)) * pitch : block.row };
@@ -1710,13 +1702,6 @@ function drawFrame(blocks, dt, recordingFrame = null) {
   } else if (game.phase === 'carry') {
     drawBlock(carriedBlock());
   } else if (game.phase === 'place') {
-    const target = placementTarget();
-    const center = centerOf(target, target.slot, target.shift);
-    const angle = target.orientation * Math.PI / 2;
-    if (placementShadowVisible(target)) {
-      drawBlock({ ...held, ...center, angle, pose: poses[target.row] || poses.at(-1),
-        y: target.row * RISE + .007 - BLOCK_HEIGHT, ghost: true });
-    }
     drawBlock(previewBlock());
   }
 }
@@ -2358,22 +2343,29 @@ function switchMode(mode) {
     const defaultName = escapeHtml(progress.onlineName || `Player ${Math.floor(Math.random() * 90) + 10}`);
     const defaultCode = escapeHtml(progress.onlineRoomCode || '');
     openDialog('Online Multiplayer', `
-      <p class="online-lede">Host a private tower room or join with a room code.</p>
+      <p class="online-lede">Create a room, share the code, or join a friend.</p>
       <form class="online-setup" id="online-setup">
         <label class="online-field">Name
           <input id="online-name" aria-label="Your name" type="text" maxlength="24" value="${defaultName}" required>
         </label>
-        <button class="primary" type="button" id="create-room">Create room</button>
-        <div class="online-choice"><span>or</span></div>
-        <label class="online-field">Room code
-          <input id="online-code" aria-label="Room code" type="text" maxlength="8" value="${defaultCode}" placeholder="ABCDE" autocomplete="off">
-        </label>
-        <button class="secondary" type="button" id="join-room">Join room</button>
+        <div class="room-code-row">
+          <label class="online-field">Room code
+            <input id="online-code" aria-label="Room code" type="text" maxlength="8" value="${defaultCode}" placeholder="ABCDE" autocomplete="off">
+          </label>
+          <button class="secondary" type="button" id="join-room">Join</button>
+        </div>
+        <div class="online-actions">
+          <button class="primary" type="button" id="create-room">Create room</button>
+          <button class="secondary" type="button" id="copy-room" disabled>Copy code</button>
+        </div>
         <p class="online-error" id="online-error" role="alert" hidden></p>
       </form>`);
+    document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === 'online')));
     const nameField = byId('online-name');
     const codeField = byId('online-code');
     const error = byId('online-error');
+    const copyButton = byId('copy-room');
+    if (defaultCode) copyButton.disabled = false;
     const run = async task => {
       error.hidden = true;
       try {
@@ -2384,10 +2376,21 @@ function switchMode(mode) {
         error.hidden = false;
       }
     };
-    byId('create-room').addEventListener('click', () => run(() => createOnlineRoom(nameField.value)));
+    byId('create-room').addEventListener('click', () => run(async () => {
+      await createOnlineRoom(nameField.value);
+      codeField.value = online.roomCode;
+      copyButton.disabled = false;
+    }));
     byId('join-room').addEventListener('click', () => run(() => joinOnlineRoom(codeField.value, nameField.value)));
-    nameField.focus();
-    nameField.select();
+    copyButton.addEventListener('click', async () => {
+      const code = cleanRoomCode(codeField.value || online.roomCode);
+      if (!code) return;
+      await navigator.clipboard?.writeText(code);
+      copyButton.textContent = 'Copied';
+      setTimeout(() => { copyButton.textContent = 'Copy code'; }, 900);
+    });
+    if (defaultCode) codeField.focus();
+    else nameField.focus();
   } else if (mode === 'daily') {
     const result = readDailyResult();
     if (result) progress.daily = result;
@@ -2444,6 +2447,7 @@ byId('dialog').addEventListener('cancel', event => {
 byId('dialog').addEventListener('close', () => {
   byId('dialog').className = '';
   byId('dialog-card').className = 'dialog-card';
+  syncUI();
   dialogFocus?.focus();
 });
 byId('rematch').addEventListener('click', () => {
