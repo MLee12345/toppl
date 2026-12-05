@@ -135,20 +135,20 @@
   }
   dialog { width: min(415px, calc(100% - 28px)); border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); padding: 16px; }
   dialog::backdrop { background: #25252065; }
-  dialog.online-dialog { width: min(430px, calc(100% - 28px)); padding: 0; background: transparent; border: 0; }
-  dialog.online-dialog::backdrop { background: #25252065; }
-  .online-card { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 18px; box-shadow: 0 18px 48px #2f2e241f; }
-  .online-card .dialog-head { margin-bottom: 8px; }
-  .online-card .dialog-head h2 { font-size: 24px; }
-  .online-lede { margin: 0 0 14px; }
-  .online-setup { display: grid; gap: 12px; }
-  .online-field { display: grid; gap: 6px; color: var(--ink); font-size: 12px; font-weight: 700; }
-  .online-field input { width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 6px; padding: 0 11px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 700; }
+  .online-screen { background: transparent; }
+  .online-card { position: relative; z-index: 1; width: min(100%, 410px); background: #fcfbf7; border: 1px solid var(--line); border-radius: 7px; padding: 28px 22px; text-align: center; transform: translateY(-6vh); box-shadow: 0 18px 55px #2c2a221a; }
+  .online-card h2 { font-size: 27px; line-height: 1.12; letter-spacing: -.035em; }
+  .online-lede { margin: 0 0 20px; font-size: 15px; color: var(--muted); }
+  .online-setup { display: grid; gap: 12px; text-align: left; }
+  .online-field { display: grid; gap: 6px; color: var(--ink); font-size: 12px; font-weight: 650; }
+  .online-field input { width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 6px; padding: 0 11px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 500; }
+  .online-field input::placeholder { color: #817d70; font-weight: 500; }
   .online-field input:focus-visible { outline: 0; border-color: #7d7a6f; box-shadow: 0 0 0 2px #7d7a6f24; }
-  .room-code-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
-  .room-code-row .secondary { min-height: 42px; }
   .online-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .online-actions button { min-height: 42px; }
+  .online-actions button, .join-room-panel button { min-height: 42px; }
+  .join-room-panel { display: grid; gap: 10px; max-height: 0; opacity: 0; overflow: hidden; transform: translateY(-8px); transition: max-height .28s ease, opacity .22s ease, transform .28s ease; }
+  .join-room-panel[data-open="true"] { max-height: 150px; opacity: 1; transform: translateY(0); }
+  .join-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .online-error { margin: 0; color: #a53c31; text-align: center; font-size: 13px; }
   dialog.help-dialog[open] { animation: help-in .18s ease-out both; }
   dialog.help-dialog.is-closing { animation: help-out .16s ease-in both; }
@@ -254,6 +254,31 @@
             <button class="secondary" type="button" id="daily-replay" hidden>Watch replay</button>
             <button class="primary" type="button" id="rematch">Play again</button>
           </div>
+        </div>
+      </div>
+      <div class="end-screen daily-result online-screen" id="online-screen" hidden>
+        <div class="online-card">
+          <h2>Online Multiplayer</h2>
+          <p class="online-lede">Start a tower room or join with a code.</p>
+          <form class="online-setup" id="online-setup">
+            <label class="online-field">Name
+              <input id="online-name" aria-label="Your name" type="text" maxlength="24" value="" placeholder="Player">
+            </label>
+            <div class="online-actions" id="online-choice">
+              <button class="primary" type="button" id="create-room">Create room</button>
+              <button class="secondary" type="button" id="show-join-room">Join room</button>
+            </div>
+            <div class="join-room-panel" id="join-room-panel" data-open="false" aria-hidden="true">
+              <label class="online-field">Room code
+                <input id="online-code" aria-label="Room code" type="text" maxlength="8" value="" placeholder="ABCDE" autocomplete="off">
+              </label>
+              <div class="join-actions">
+                <button class="secondary" type="button" id="join-back">Back</button>
+                <button class="primary" type="button" id="join-room">Join room</button>
+              </div>
+            </div>
+            <p class="online-error" id="online-error" role="alert" hidden></p>
+          </form>
         </div>
       </div>
     </div>
@@ -1180,7 +1205,10 @@ function placeBlock() {
   const to = centerOf(target, target.slot, target.shift);
   const distance = Math.max(.10, from.y - target.row * RISE);
   const airtime = 1000 * Math.sqrt(2 * distance / DROP_ACCELERATION);
-  dropMotion = { id: block.id, row: target.row, start: now(), distance, airtime, from, to, impacted: false };
+  const viewLayers = game.tower.length;
+  const targetPose = poses[target.row] || poses.at(-1) || IDENTITY;
+  dropMotion = { id: block.id, row: target.row, start: now(), distance, airtime, from, to,
+    pose: targetPose, viewLayers, impacted: false };
   docking = null;
   if (target.newRow) game.tower.push({ orientation: target.orientation, slots: [null, null, null] });
   game.tower[target.row].slots[target.slot] = block;
@@ -1303,9 +1331,9 @@ function refreshContacts() {
     joint.load = load;
     const heightRatio = joints.length > 1 ? index / (joints.length - 1) : 0;
     joint.support = support;
-    joint.stiffness = (24 + 27 * support) * (1 - heightRatio * .34) / (.82 + .18 * Math.sqrt(load / 12));
-    joint.damping = Math.max(1.05, 2.32 + 1.15 * support + (index === 0 ? 1.05 : 0) - heightRatio * .92);
-    joint.coupling = 8 + 15 * support;
+    joint.stiffness = (22 + 25 * support) * (1 - heightRatio * .32) / (.82 + .18 * Math.sqrt(load / 12));
+    joint.damping = Math.max(.94, 2.08 + 1.02 * support + (index === 0 ? .96 : 0) - heightRatio * .84);
+    joint.coupling = 7.4 + 14 * support;
   }
   contactsDirty = false;
 }
@@ -1340,8 +1368,8 @@ function assessBalance() {
         forceZ = -dx / length;
       }
     });
-    if (outside > .012) {
-      const torque = Math.min(.14, outside * .30);
+    if (outside > .008) {
+      const torque = Math.min(.16, (outside - .008) * .42);
       joint.tx += forceX * torque;
       joint.tz += forceZ * torque;
     }
@@ -1469,14 +1497,14 @@ function collectBlocks(time) {
       if (dropMotion?.id === block.id) {
         const elapsed = time - dropMotion.start;
         const t = clamp(elapsed / dropMotion.airtime, 0, 1);
-        lift = dropMotion.distance * (1 - t * t);
+        const ease = t * t;
+        lift = dropMotion.distance * (1 - ease);
         x = dropMotion.from.x + (x - dropMotion.from.x) * t;
         z = dropMotion.from.z + (z - dropMotion.from.z) * t;
         angle = dropMotion.from.angle + (angle - dropMotion.from.angle) * t;
-        if (pose && t < 1) {
-          const alignment = clamp((t - .45) / .55, 0, 1);
-          pose = pose.map((value, i) => IDENTITY[i] + (value - IDENTITY[i]) * alignment);
-        }
+        const landingPose = dropMotion.pose || pose || IDENTITY;
+        const alignment = clamp((t - .62) / .38, 0, 1);
+        pose = landingPose.map((value, i) => IDENTITY[i] + (value - IDENTITY[i]) * alignment);
       }
       blocks.push({
         ...block, pose, row: index, slot, gripped, y: index * RISE + lift,
@@ -1603,7 +1631,7 @@ function drawBlock(block) {
     if (turn(...vertices) <= .035) continue;
     if (block.ghost) {
       if (surface.kind !== 'top') continue;
-      polygon(vertices, '#6d492533');
+      polygon(vertices, '#3d2a1416');
     } else {
       const fill = woodFill(wood, surface, up, activeShade);
       polygon(vertices, fill, fill, .58);
@@ -1648,27 +1676,24 @@ function frameLayerCount(blocks, recordingFrame) {
 }
 
 
-function placementShadowVisible(target) {
-  if (target.newRow) return true;
-  const row = game.tower[target.row];
+function placementShadowBlock(target) {
   const center = centerOf(target, target.slot, target.shift);
-  const targetDepth = center.x * Math.sin(rotation) + center.z * Math.cos(rotation);
-  return !row.slots.some((block, slot) => {
-    if (!block || slot === target.slot) return false;
-    const other = centerOf(row, slot, block.shift || 0);
-    const otherDepth = other.x * Math.sin(rotation) + other.z * Math.cos(rotation);
-    return otherDepth > targetDepth + WIDTH * .28;
-  });
+  return {
+    ...held, ...center, angle: target.orientation * Math.PI / 2,
+    pose: poses[target.row] || poses.at(-1),
+    y: target.row * RISE + .007 - BLOCK_HEIGHT, row: target.row, ghost: true
+  };
 }
 
 function drawFrame(blocks, dt, recordingFrame = null) {
   if (!width || !height) return;
   ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-  const layers = frameLayerCount(blocks, recordingFrame);
+  const dropping = dropMotion && !dropMotion.impacted && !recordingFrame;
+  const layers = dropping ? dropMotion.viewLayers : frameLayerCount(blocks, recordingFrame);
   const goalHeight = targetVisibleHeight(layers);
   if (now() < resizeFrameUntil) visibleHeight = goalHeight;
   else visibleHeight += (goalHeight - visibleHeight) * (1 - Math.exp(-dt * 9));
-  if (autoView || playback || (game.mode === 'daily' && game.phase === 'end')) {
+  if (!dropping && (autoView || playback || (game.mode === 'daily' && game.phase === 'end'))) {
     setOptimalView(layers, false);
   }
   scale = baseFrameScale(visibleHeight) * zoom;
@@ -1680,13 +1705,7 @@ function drawFrame(blocks, dt, recordingFrame = null) {
   const loose = recordingFrame?.loose ?? (game.phase === 'fall' || (game.phase === 'end' && !dailyResultTower));
   let renderBlocks = blocks;
   if (!recordingFrame && game.phase === 'place') {
-    const target = placementTarget();
-    if (placementShadowVisible(target)) {
-      const center = centerOf(target, target.slot, target.shift);
-      const angle = target.orientation * Math.PI / 2;
-      renderBlocks = [...blocks, { ...held, ...center, angle, pose: poses[target.row] || poses.at(-1),
-        y: target.row * RISE + .007 - BLOCK_HEIGHT, row: target.row, ghost: true }];
-    }
+    renderBlocks = [...blocks, placementShadowBlock(placementTarget())];
   }
   const order = renderBlocks.map(block => {
     const [x, y, z] = transform(block.pose || IDENTITY, block.x, block.y + BLOCK_HEIGHT / 2, block.z);
@@ -2017,8 +2036,8 @@ function updateRisk(risk) {
 function disturbTower(index, x, z) {
   const hitLoad = Math.max(1, joints[index]?.load || joints.at(-1)?.load || 1);
   const towerImpulse = clamp(1 / Math.sqrt(hitLoad / 9), .42, 1.55);
-  swayVX = clamp(swayVX + x * .086 * towerImpulse, -.18, .18);
-  swayVZ = clamp(swayVZ + z * .086 * towerImpulse, -.18, .18);
+  swayVX = clamp(swayVX + x * .096 * towerImpulse, -.19, .19);
+  swayVZ = clamp(swayVZ + z * .096 * towerImpulse, -.19, .19);
   joints.forEach((joint, level) => {
     const distance = level - index;
     const belowImpact = distance < 0;
@@ -2300,8 +2319,8 @@ canvas.addEventListener('keydown', event => {
 function openDialog(title, content, actions = []) {
   const dialog = byId('dialog');
   dialogFocus = document.activeElement;
-  dialog.className = title === 'How to play' ? 'help-dialog' : title === 'Online Multiplayer' ? 'online-dialog' : '';
-  byId('dialog-card').className = title === 'Online Multiplayer' ? 'dialog-card online-card' : 'dialog-card';
+  dialog.className = title === 'How to play' ? 'help-dialog' : '';
+  byId('dialog-card').className = 'dialog-card';
   byId('dialog-title').textContent = title;
   byId('dialog-copy').innerHTML = content;
   byId('dialog-actions').replaceChildren(...actions.map(({ label, run, primary }) => {
@@ -2332,65 +2351,74 @@ function closeDialog() {
   }, 180);
 }
 
+function hideOnlinePanel() {
+  byId('online-screen').hidden = true;
+}
+
+function showOnlinePanel() {
+  byId('end-screen').hidden = true;
+  byId('replay-controls').hidden = true;
+  const screen = byId('online-screen');
+  const nameField = byId('online-name');
+  const codeField = byId('online-code');
+  const error = byId('online-error');
+  const choice = byId('online-choice');
+  const joinPanel = byId('join-room-panel');
+  const defaultCode = progress.onlineRoomCode || '';
+  nameField.value = '';
+  codeField.value = '';
+  error.hidden = true;
+  choice.hidden = false;
+  joinPanel.dataset.open = 'false';
+  joinPanel.setAttribute('aria-hidden', 'true');
+  screen.hidden = false;
+  document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === 'online')));
+  const run = async task => {
+    error.hidden = true;
+    try {
+      await task();
+      hideOnlinePanel();
+    } catch (caught) {
+      error.textContent = caught.message || 'Could not connect.';
+      error.hidden = false;
+    }
+  };
+  byId('online-setup').onsubmit = event => {
+    event.preventDefault();
+    if (joinPanel.dataset.open === 'true') run(() => joinOnlineRoom(codeField.value, nameField.value));
+    else run(() => createOnlineRoom(nameField.value));
+  };
+  byId('create-room').onclick = () => run(() => createOnlineRoom(nameField.value));
+  byId('show-join-room').onclick = () => {
+    choice.hidden = true;
+    joinPanel.dataset.open = 'true';
+    joinPanel.setAttribute('aria-hidden', 'false');
+    codeField.value = cleanRoomCode(defaultCode);
+    window.setTimeout(() => codeField.focus(), 120);
+  };
+  byId('join-back').onclick = () => {
+    joinPanel.dataset.open = 'false';
+    joinPanel.setAttribute('aria-hidden', 'true');
+    choice.hidden = false;
+    error.hidden = true;
+    byId('show-join-room').focus();
+  };
+  byId('join-room').onclick = () => run(() => joinOnlineRoom(codeField.value, nameField.value));
+  nameField.focus();
+}
+
 function switchMode(mode) {
+  const onlinePanelWasOpen = !byId('online-screen').hidden;
+  if (mode !== 'online') hideOnlinePanel();
   if (game.mode === mode && (mode !== 'daily' || game.date === day())) {
     if (playback) exitDailyReplay();
+    else if (onlinePanelWasOpen && mode === 'daily' && game.phase === 'end') showEnd(false);
     return;
   }
   saveDaily();
   if (mode !== 'online' && onlineActive()) leaveOnline();
   if (mode === 'online') {
-    const defaultName = escapeHtml(progress.onlineName || `Player ${Math.floor(Math.random() * 90) + 10}`);
-    const defaultCode = escapeHtml(progress.onlineRoomCode || '');
-    openDialog('Online Multiplayer', `
-      <p class="online-lede">Create a room, share the code, or join a friend.</p>
-      <form class="online-setup" id="online-setup">
-        <label class="online-field">Name
-          <input id="online-name" aria-label="Your name" type="text" maxlength="24" value="${defaultName}" required>
-        </label>
-        <div class="room-code-row">
-          <label class="online-field">Room code
-            <input id="online-code" aria-label="Room code" type="text" maxlength="8" value="${defaultCode}" placeholder="ABCDE" autocomplete="off">
-          </label>
-          <button class="secondary" type="button" id="join-room">Join</button>
-        </div>
-        <div class="online-actions">
-          <button class="primary" type="button" id="create-room">Create room</button>
-          <button class="secondary" type="button" id="copy-room" disabled>Copy code</button>
-        </div>
-        <p class="online-error" id="online-error" role="alert" hidden></p>
-      </form>`);
-    document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === 'online')));
-    const nameField = byId('online-name');
-    const codeField = byId('online-code');
-    const error = byId('online-error');
-    const copyButton = byId('copy-room');
-    if (defaultCode) copyButton.disabled = false;
-    const run = async task => {
-      error.hidden = true;
-      try {
-        await task();
-        byId('dialog').close();
-      } catch (caught) {
-        error.textContent = caught.message || 'Could not connect.';
-        error.hidden = false;
-      }
-    };
-    byId('create-room').addEventListener('click', () => run(async () => {
-      await createOnlineRoom(nameField.value);
-      codeField.value = online.roomCode;
-      copyButton.disabled = false;
-    }));
-    byId('join-room').addEventListener('click', () => run(() => joinOnlineRoom(codeField.value, nameField.value)));
-    copyButton.addEventListener('click', async () => {
-      const code = cleanRoomCode(codeField.value || online.roomCode);
-      if (!code) return;
-      await navigator.clipboard?.writeText(code);
-      copyButton.textContent = 'Copied';
-      setTimeout(() => { copyButton.textContent = 'Copy code'; }, 900);
-    });
-    if (defaultCode) codeField.focus();
-    else nameField.focus();
+    showOnlinePanel();
   } else if (mode === 'daily') {
     const result = readDailyResult();
     if (result) progress.daily = result;
