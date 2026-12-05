@@ -19,3 +19,11 @@ The included `server.js` serves `index.html`, creates rooms, handles WebSocket p
 ## Lovable wrapper
 
 Lovable’s `index.tsx` wrapper can keep using an iframe pointed at `/toppl/index.html`. This server also serves that path so the existing wrapper works.
+
+If Lovable hosts the frontend separately from the Node server, point the iframe at the backend with a query parameter:
+
+```tsx
+<iframe className="toppl-game" src="/toppl/index.html?backend=https://YOUR-TOPPL-BACKEND.example.com" title="Toppl tower game" />
+```
+
+The backend must run `npm start` and expose both `/api/rooms` and `/ws`.
