@@ -359,7 +359,7 @@ function paintIcon(icon) {
 document.querySelectorAll('canvas[data-icon]').forEach(paintIcon);
 
 const storeKey = 'toppl-progress-v1';
-const requestedBackend = new URLSearchParams(location.search).get('backend') || window.TOPPL_BACKEND_URL || '';
+const requestedBackend = new URLSearchParams(location.search).get('backend') || window.TOPPL_BACKEND_URL || 'https://toppl-server.onrender.com';
 let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5, onlineName: '', onlinePlayerId: '', onlineRoomCode: '', onlineBackend: '' };
 try {
   const saved = JSON.parse(localStorage.getItem(storeKey));
