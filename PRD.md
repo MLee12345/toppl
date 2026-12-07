@@ -66,9 +66,13 @@ To keep every tower unique, blocks spawn with distinct physical properties:
 #### Current Multiplayer UX
 
 - Existing cross-computer tower snapshots, turn permission, reconnect behavior, and host reset flow remain unchanged.
-- Active rooms show a right-side chat panel with the four-digit room code, a copy button, player chips, the current turn owner, and recent room messages. Chat is an additive room message stream and does not alter the tower-state protocol.
+- Active rooms keep the normal full-width top navigation. A padded, rounded left room rail shows the label `Room code`, the four-digit code with an icon-only copy control, and padded rounded player rows wide enough to show full generated names; a turn marker identifies the current player. The padded, rounded right-side panel is titled simply `Chat` and uses consistent all-sides padding for its header, turn banner, message area, and composer. Chat is an additive room message stream and does not alter the tower-state protocol. The in-arena room/turn pill is not shown.
+- The room sidebar begins below the multiplayer header instead of covering the top navigation. While another player acts, spectators continue receiving interpolated scene snapshots and can orbit, zoom, and inspect the tower; incoming snapshots do not cancel an active camera gesture.
+- In desktop multiplayer, the four arena view controls remain visible in the gap immediately left of the Chat panel instead of being covered by it; compact layouts retain the controls in the stage toolbar.
+- Multiplayer host restarts use the existing server-authorized reset flow without opening a blocking restart dialog over the live room.
 - Creating or joining a room requires a display name. The empty field shows the neutral `Player` placeholder, while the in-field dice action generates a large adjective+noun combination bank (14,000+ combinations) for quick anonymous names; the empty-room status pill stays hidden until a room exists.
 - Room codes are numeric and four digits long for easier verbal sharing and copy/paste.
+- The multiplayer setup does not expose a server field. Same-origin deployments work by default; a public backend is configured by deployment/query configuration (`?backend=` or `TOPPL_BACKEND_URL`) so players in any browser use the same origin without showing infrastructure details in the game UI.
 
 ### Streaks
 
