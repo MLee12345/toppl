@@ -324,6 +324,9 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   try {
+    if (req.method === 'GET' && url.pathname === '/health') {
+      return json(res, 200, { ok: true, service: 'toppl-server' });
+    }
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       const body = await readBody(req);
       const room = createRoom();
@@ -420,6 +423,6 @@ setInterval(() => {
   }
 }, 1000 * 60 * 15).unref();
 
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`Toppl server running at http://localhost:${PORT}`);
 });

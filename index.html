@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f6f5f0">
 <meta name="description" content="Play Toppl, a wooden tower stacking game.">
+<meta name="toppl-backend" content="">
 <title>Toppl — Play the Tower</title>
 <style>
   :root {
@@ -352,7 +353,21 @@ function paintIcon(icon) {
 document.querySelectorAll('canvas[data-icon]').forEach(paintIcon);
 
 const storeKey = 'toppl-progress-v1';
-const backendOrigin = (new URLSearchParams(location.search).get('backend') || window.TOPPL_BACKEND_URL || '').replace(/\/$/, '');
+function normalizeBackendOrigin(value) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return '';
+  try { return new URL(trimmed, location.href).origin.replace(/\/$/, ''); }
+  catch { return ''; }
+}
+const backendOrigin = normalizeBackendOrigin(
+  new URLSearchParams(location.search).get('backend') ||
+  window.TOPPL_BACKEND_URL ||
+  document.querySelector('meta[name="toppl-backend"]')?.content ||
+  ''
+);
+function backendAddress() {
+  return backendOrigin || location.origin;
+}
 let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5, onlineName: '', onlinePlayerId: '', onlineRoomCode: '' };
 try {
   const saved = JSON.parse(localStorage.getItem(storeKey));
@@ -541,12 +556,21 @@ async function readApiResponse(response, fallback) {
   if (text) {
     try { body = JSON.parse(text); }
     catch {
-      if (!response.ok) throw new Error(`${fallback}. The multiplayer backend is not responding at this address.`);
-      throw new Error('The multiplayer backend returned an unreadable response.');
+      throw new Error(`${fallback}. No Toppl server answered at ${backendAddress()}.`);
     }
   }
-  if (!response.ok) throw new Error(body?.error || fallback);
+  if (!response.ok) throw new Error(body?.error || `${fallback}. No Toppl server answered at ${backendAddress()}.`);
   return body || {};
+}
+
+async function fetchApi(path, options, fallback) {
+  let response;
+  try {
+    response = await fetch(apiUrl(path), options);
+  } catch {
+    throw new Error(`${fallback}. No Toppl server answered at ${backendAddress()}.`);
+  }
+  return readApiResponse(response, fallback);
 }
 
 function pushOnlineState(action = 'update', options = {}) {
@@ -660,12 +684,11 @@ async function createOnlineRoom(name) {
   start('online');
   online.connecting = true;
   syncUI();
-  const response = await fetch(apiUrl('/api/rooms'), {
+  const data = await fetchApi('/api/rooms', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name: online.name })
-  });
-  const data = await readApiResponse(response, 'Could not create room');
+  }, 'Could not create room');
   connectOnline(data.roomCode, data.playerId, online.name);
 }
 
@@ -678,12 +701,11 @@ async function joinOnlineRoom(roomCode, name) {
   start('online');
   online.connecting = true;
   syncUI();
-  const response = await fetch(apiUrl(`/api/rooms/${encodeURIComponent(code)}/join`), {
+  const data = await fetchApi(`/api/rooms/${encodeURIComponent(code)}/join`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name: online.name, playerId: progress.onlinePlayerId || '' })
-  });
-  const data = await readApiResponse(response, 'Could not join room');
+  }, 'Could not join room');
   connectOnline(data.roomCode, data.playerId, online.name);
 }
 
