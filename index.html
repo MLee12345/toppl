@@ -144,7 +144,6 @@
   .online-field input { width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 6px; padding: 0 11px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 500; }
   .online-field input::placeholder { color: #817d70; font-weight: 500; }
   .online-field input:focus-visible { outline: 0; border-color: #7d7a6f; box-shadow: 0 0 0 2px #7d7a6f24; }
-  .online-server-hint { margin: -4px 0 2px; color: var(--muted); font-size: 11px; font-weight: 500; line-height: 1.45; }
   .online-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .online-actions button, .join-room-panel button { min-height: 42px; }
   .join-room-panel { display: grid; gap: 10px; max-height: 0; opacity: 0; overflow: hidden; transform: translateY(-8px); transition: max-height .28s ease, opacity .22s ease, transform .28s ease; }
@@ -266,10 +265,7 @@
             <label class="online-field">Name
               <input id="online-name" aria-label="Your name" type="text" maxlength="24" value="" placeholder="Player">
             </label>
-            <label class="online-field">Game server
-              <input id="online-server" aria-label="Game server address" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://your-server.example.com">
-            </label>
-            <p class="online-server-hint">Use the same public address on every computer. localhost only works on the computer running the server.</p>
+            <input id="online-server" type="hidden" value="">
             <div class="online-actions" id="online-choice">
               <button class="primary" type="button" id="create-room">Create room</button>
               <button class="secondary" type="button" id="show-join-room">Join room</button>
