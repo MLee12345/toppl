@@ -6,3 +6,6 @@ services:
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /health
+    envVars:
+      - key: PUBLIC_ORIGIN
+        value: https://toppl-server.onrender.com

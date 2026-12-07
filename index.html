@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f6f5f0">
 <meta name="description" content="Play Toppl, a wooden tower stacking game.">
-<meta name="toppl-backend" content="">
 <title>Toppl — Play the Tower</title>
 <style>
   :root {
@@ -145,6 +144,7 @@
   .online-field input { width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 6px; padding: 0 11px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 500; }
   .online-field input::placeholder { color: #817d70; font-weight: 500; }
   .online-field input:focus-visible { outline: 0; border-color: #7d7a6f; box-shadow: 0 0 0 2px #7d7a6f24; }
+  .online-server-hint { margin: -4px 0 2px; color: var(--muted); font-size: 11px; font-weight: 500; line-height: 1.45; }
   .online-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .online-actions button, .join-room-panel button { min-height: 42px; }
   .join-room-panel { display: grid; gap: 10px; max-height: 0; opacity: 0; overflow: hidden; transform: translateY(-8px); transition: max-height .28s ease, opacity .22s ease, transform .28s ease; }
@@ -196,6 +196,7 @@
     .replay-controls { grid-template-columns: 34px minmax(0, 1fr) auto; }
     .replay-controls .text-button { grid-column: 1 / -1; justify-self: end; }
   }
+@media (prefers-reduced-motion: reduce) { .join-room-panel { transition: none; } }
 </style>
 </head>
 <body>
@@ -265,6 +266,10 @@
             <label class="online-field">Name
               <input id="online-name" aria-label="Your name" type="text" maxlength="24" value="" placeholder="Player">
             </label>
+            <label class="online-field">Game server
+              <input id="online-server" aria-label="Game server address" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://your-server.example.com">
+            </label>
+            <p class="online-server-hint">Use the same public address on every computer. localhost only works on the computer running the server.</p>
             <div class="online-actions" id="online-choice">
               <button class="primary" type="button" id="create-room">Create room</button>
               <button class="secondary" type="button" id="show-join-room">Join room</button>
@@ -293,6 +298,7 @@
     <div class="dialog-actions" id="dialog-actions"></div>
   </div>
 </dialog>
+<script src="multiplayer.js"></script>
 <script>
 'use strict';
 const byId = id => document.getElementById(id);
@@ -353,28 +359,16 @@ function paintIcon(icon) {
 document.querySelectorAll('canvas[data-icon]').forEach(paintIcon);
 
 const storeKey = 'toppl-progress-v1';
-function normalizeBackendOrigin(value) {
-  const trimmed = String(value || '').trim();
-  if (!trimmed) return '';
-  try { return new URL(trimmed, location.href).origin.replace(/\/$/, ''); }
-  catch { return ''; }
-}
-const backendOrigin = normalizeBackendOrigin(
-  new URLSearchParams(location.search).get('backend') ||
-  window.TOPPL_BACKEND_URL ||
-  document.querySelector('meta[name="toppl-backend"]')?.content ||
-  ''
-);
-function backendAddress() {
-  return backendOrigin || location.origin;
-}
-let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5, onlineName: '', onlinePlayerId: '', onlineRoomCode: '' };
+const requestedBackend = new URLSearchParams(location.search).get('backend') || window.TOPPL_BACKEND_URL || '';
+let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5, onlineName: '', onlinePlayerId: '', onlineRoomCode: '', onlineBackend: '' };
 try {
   const saved = JSON.parse(localStorage.getItem(storeKey));
   if (saved) Object.assign(progress, saved);
 } catch {
   // Play still works when browser storage is unavailable.
 }
+const backendOrigin = (requestedBackend || progress.onlineBackend || '').replace(/\/$/, '');
+const multiplayer = new window.TopplMultiplayer({ backendUrl: backendOrigin });
 function persist() {
   try { localStorage.setItem(storeKey, JSON.stringify(progress)); } catch {}
 }
@@ -461,7 +455,7 @@ let drawables = [], canvasPointer = null, activePointers = new Map(), pinchSpan 
 let audio, pulling = null, lastCountdown = null;
 let dialogFocus = null, lastDailySave = 0;
 let dailyRecording = null, playback = null, recordingDatabase;
-let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, pendingStateAt: 0 };
+let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, awaitingTurn: false, scene: null, pendingStateAt: 0 };
 
 function moveCount(moves) {
   return `${moves} ${moves === 1 ? 'move' : 'moves'}`;
@@ -475,6 +469,29 @@ function copyGameState(source = game) {
 
 function cleanRoomCode(code) {
   return String(code || '').replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 8);
+}
+
+function normalizeOnlineServer(value) {
+  const input = String(value || '').trim();
+  if (!input) return '';
+  const candidate = /^[a-z][a-z\d+.-]*:\/\//i.test(input) ? input : `http://${input}`;
+  let url;
+  try { url = new URL(candidate); }
+  catch { throw new Error('Enter a valid game server address, such as https://toppl-server.example.com.'); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('Use only the game server address, including http:// or https://, without a page path.');
+  }
+  if (location.protocol === 'https:' && url.protocol !== 'https:') {
+    throw new Error('This game page uses HTTPS, so its game server must also use HTTPS.');
+  }
+  return url.origin;
+}
+
+function configureOnlineServer(value) {
+  const backend = normalizeOnlineServer(value);
+  multiplayer.setBackendUrl(backend);
+  progress.onlineBackend = backend;
+  persist();
 }
 
 function escapeHtml(value) {
@@ -500,7 +517,7 @@ function onlineIsHost() {
 }
 
 function onlineCanControl() {
-  return !onlineActive() || (onlineConnected() && online.room.turnPlayerId === online.playerId && !online.applyingRemote);
+  return !onlineActive() || (onlineConnected() && online.room.turnPlayerId === online.playerId && !online.applyingRemote && !online.awaitingTurn);
 }
 
 function onlineStatusText() {
@@ -524,82 +541,49 @@ function onlineSnapshot() {
   snapshot.placement = placement ? { ...placement } : null;
   snapshot.carry = carry ? { ...carry } : null;
   snapshot.pullState = selected ? { selected: { ...selected }, slide } : null;
-  return snapshot;
+  const time = now();
+  const blocks = game.phase === 'fall' ? fallFrame(time) : game.phase === 'end' && falling.length ? fallFrame(fallStart + 1450) : collectBlocks(time);
+  if (game.phase === 'carry' && held && carry) blocks.push(carriedBlock());
+  if (game.phase === 'place' && held && placement) blocks.push(placementShadowBlock(placementTarget()), previewBlock());
+  snapshot.physics = { joints, tension, imbalance, swayX, swayZ, swayVX, swayVZ, falling,
+    fallElapsed: time - fallStart,
+    dropMotion: dropMotion ? { ...dropMotion, elapsed: time - dropMotion.start } : null,
+    docking: docking ? { ...docking, elapsed: time - docking.start } : null };
+  snapshot.scene = { layers: game.tower.length, loose: ['fall', 'end'].includes(game.phase), blocks };
+  return JSON.parse(JSON.stringify(snapshot));
 }
 
 function sendOnline(type, payload = {}) {
-  if (online.socket?.readyState !== WebSocket.OPEN) return false;
-  online.socket.send(JSON.stringify({ type, ...payload }));
-  return true;
-}
-
-
-function apiUrl(path) {
-  return `${backendOrigin}${path}`;
-}
-
-function websocketUrl(params) {
-  if (!backendOrigin) {
-    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${protocol}//${location.host}/ws?${params}`;
-  }
-  const url = new URL(backendOrigin);
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  url.pathname = '/ws';
-  url.search = params;
-  return url.toString();
-}
-
-async function readApiResponse(response, fallback) {
-  const text = await response.text();
-  let body = null;
-  if (text) {
-    try { body = JSON.parse(text); }
-    catch {
-      throw new Error(`${fallback}. No Toppl server answered at ${backendAddress()}.`);
-    }
-  }
-  if (!response.ok) throw new Error(body?.error || `${fallback}. No Toppl server answered at ${backendAddress()}.`);
-  return body || {};
-}
-
-async function fetchApi(path, options, fallback) {
-  let response;
-  try {
-    response = await fetch(apiUrl(path), options);
-  } catch {
-    throw new Error(`${fallback}. No Toppl server answered at ${backendAddress()}.`);
-  }
-  return readApiResponse(response, fallback);
+  try { multiplayer.send({ type, ...payload }); return true; }
+  catch (error) { byId('game-status').textContent = error.message; return false; }
 }
 
 function pushOnlineState(action = 'update', options = {}) {
-  if (!onlineConnected() || online.applyingRemote) return;
+  if (!onlineConnected() || online.applyingRemote || (!options.reset && !onlineCanControl())) return;
   const state = onlineSnapshot();
   if (!state) return;
-  if (options.reset) {
-    sendOnline('game.reset', { state });
-    return;
+  online.scene = state.scene;
+  if (options.reset) { sendOnline('game.reset', { state }); return; }
+  if (sendOnline('state.update', { state, action }) && options.advance) {
+    online.awaitingTurn = true;
+    sendOnline('turn.advance');
   }
-  sendOnline('state.update', { state, action, force: Boolean(options.force) });
-  if (options.advance) sendOnline('turn.advance');
 }
 
 function queueOnlineState(action = 'update') {
-  if (!onlineConnected() || online.applyingRemote || !onlineCanControl()) return;
+  if (!onlineConnected() || !onlineCanControl()) return;
   const time = now();
-  if (time - online.pendingStateAt < 90) return;
+  if (time - online.pendingStateAt < 100) return;
   online.pendingStateAt = time;
   pushOnlineState(action);
 }
 
 function leaveOnline() {
-  if (online.socket) {
-    online.socket.onclose = null;
-    online.socket.close();
-  }
+  multiplayer.disconnect();
   online.socket = null;
   online.room = null;
+  online.scene = null;
+  online.awaitingTurn = false;
   online.connecting = false;
 }
 
@@ -610,103 +594,99 @@ function applyOnlineRoom(room) {
   progress.onlineRoomCode = online.roomCode;
   persist();
   syncUI();
+  if (game.phase === 'end') showEnd(false);
 }
 
 function applyOnlineState(state) {
-  if (!state) return;
+  if (!state?.tower || !onlineActive()) return;
   online.applyingRemote = true;
   const restored = copyGameState(state);
   restored.mode = 'online';
-  start('online', restored.players || 1, restored);
+  // Restore gameplay and physics, never the receiving player's camera.
+  game = restored;
+  selected = restored.pullState?.selected || null;
+  slide = restored.pullState?.slide || 0;
+  held = restored.held;
+  carry = restored.carry;
+  placement = restored.placement;
+  const physics = restored.physics || {};
+  joints = physics.joints || [];
+  tension = physics.tension || 0; imbalance = physics.imbalance || 0;
+  swayX = physics.swayX || 0; swayZ = physics.swayZ || 0;
+  swayVX = physics.swayVX || 0; swayVZ = physics.swayVZ || 0;
+  falling = physics.falling || [];
+  fallStart = now() - (physics.fallElapsed || 0);
+  dropMotion = physics.dropMotion ? { ...physics.dropMotion, start: now() - physics.dropMotion.elapsed } : null;
+  docking = physics.docking ? { ...physics.docking, start: now() - physics.docking.elapsed } : null;
+  contactsDirty = true; pulling = null;
+  activePointers.clear(); canvasPointer = null;
+  refreshContacts(); updatePoses();
+  online.scene = restored.scene;
   online.applyingRemote = false;
   syncUI();
+  if (game.phase === 'end') showEnd(false);
 }
 
 function handleOnlineMessage(message) {
-  if (!message || !message.type) return;
+  if (!onlineActive()) return;
+  online.socket = multiplayer.socket;
   if (message.type === 'room.joined') {
-    online.playerId = message.playerId || online.playerId;
-    progress.onlinePlayerId = online.playerId;
+    online.playerId = message.playerId;
+    online.awaitingTurn = false;
     online.connecting = false;
     applyOnlineRoom(message.room);
     if (message.room?.state) applyOnlineState(message.room.state);
-    else if (message.room?.hostId === online.playerId) pushOnlineState('init', { force: true });
-    return;
-  }
-  if (message.type === 'room.presence' || message.type === 'turn.update') {
+    else if (message.room?.hostId === online.playerId) pushOnlineState('init');
+  } else if (message.type === 'turn.update') {
+    online.awaitingTurn = false;
     applyOnlineRoom(message.room);
-    return;
-  }
-  if (message.type === 'state.update' || message.type === 'game.reset') {
+    applyOnlineState(message.room?.state);
+  } else if (message.type === 'room.presence') {
     applyOnlineRoom(message.room);
+  } else if (message.type === 'state.update' || message.type === 'game.reset') {
+    applyOnlineRoom(message.room);
+    if (message.type === 'game.reset') online.awaitingTurn = false;
     if (message.playerId !== online.playerId || message.type === 'game.reset') applyOnlineState(message.state);
-    return;
-  }
-  if (message.type === 'room.error') {
+  } else if (message.type === 'room.error') {
     byId('game-status').textContent = message.message || 'Online room error.';
   }
 }
-
-function connectOnline(roomCode, playerId, name) {
-  if (!roomCode || !playerId) return;
-  if (online.socket) online.socket.close();
-  online.roomCode = cleanRoomCode(roomCode);
-  online.playerId = playerId;
-  online.name = String(name || 'Player').trim().slice(0, 24) || 'Player';
-  online.connecting = true;
-  progress.onlineRoomCode = online.roomCode;
-  progress.onlinePlayerId = online.playerId;
-  progress.onlineName = online.name;
-  persist();
-  syncUI();
-  const params = new URLSearchParams({ room: online.roomCode, playerId: online.playerId, name: online.name });
-  const socket = new WebSocket(websocketUrl(params));
-  online.socket = socket;
-  socket.addEventListener('message', event => {
-    try { handleOnlineMessage(JSON.parse(event.data)); } catch {}
-  });
-  socket.addEventListener('open', () => {
-    online.connecting = false;
-    syncUI();
-  });
-  socket.addEventListener('close', () => {
-    if (online.socket !== socket) return;
-    online.socket = null;
-    online.connecting = false;
-    syncUI();
+for (const type of ['room.joined', 'room.presence', 'turn.update', 'state.update', 'game.reset', 'room.error']) {
+  multiplayer.addEventListener(type, event => handleOnlineMessage(event.detail));
+}
+for (const type of ['connection.closed', 'connection.error']) {
+  multiplayer.addEventListener(type, event => {
+    online.socket = multiplayer.socket;
+    online.connecting = true;
+    if (onlineActive()) { syncUI(); byId('game-status').textContent = event.detail.message; }
   });
 }
 
-async function createOnlineRoom(name) {
+async function enterOnlineRoom(name, code = '') {
   online.name = String(name || 'Player').trim().slice(0, 24) || 'Player';
   progress.onlineName = online.name;
   persist();
   start('online');
   online.connecting = true;
+  online.awaitingTurn = false;
+  online.scene = null;
   syncUI();
-  const data = await fetchApi('/api/rooms', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: online.name })
-  }, 'Could not create room');
-  connectOnline(data.roomCode, data.playerId, online.name);
+  try {
+    const data = code ? await multiplayer.join(code, online.name) : await multiplayer.create(online.name);
+    online.socket = multiplayer.socket;
+    online.playerId = data.playerId;
+    applyOnlineRoom(multiplayer.room);
+  } finally { online.connecting = false; syncUI(); }
 }
-
-async function joinOnlineRoom(roomCode, name) {
+function createOnlineRoom(name, server) {
+  if (server !== undefined) configureOnlineServer(server);
+  return enterOnlineRoom(name);
+}
+function joinOnlineRoom(roomCode, name, server) {
   const code = cleanRoomCode(roomCode);
-  if (!code) throw new Error('Enter a room code.');
-  online.name = String(name || 'Player').trim().slice(0, 24) || 'Player';
-  progress.onlineName = online.name;
-  persist();
-  start('online');
-  online.connecting = true;
-  syncUI();
-  const data = await fetchApi(`/api/rooms/${encodeURIComponent(code)}/join`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: online.name, playerId: progress.onlinePlayerId || '' })
-  }, 'Could not join room');
-  connectOnline(data.roomCode, data.playerId, online.name);
+  if (!code) return Promise.reject(new Error('Enter a room code.'));
+  if (server !== undefined) configureOnlineServer(server);
+  return enterOnlineRoom(name, code);
 }
 
 function todaysResult() {
@@ -1239,7 +1219,7 @@ function placeBlock() {
   lastCountdown = null;
   syncUI();
   saveDaily();
-  pushOnlineState('drop');
+  pushOnlineState('update');
 }
 
 function landBlock(time) {
@@ -2160,6 +2140,11 @@ function tick(time) {
     return;
   }
   let blocks = [];
+  if (onlineActive() && !onlineCanControl()) {
+    drawFrame(online.scene?.blocks || collectBlocks(time), dt, online.scene);
+    requestAnimationFrame(tick);
+    return;
+  }
   if (['pull', 'carry', 'place'].includes(game.phase)) {
     stepPhysics(time, dt);
     if (game.phase !== 'fall') blocks = collectBlocks(time);
@@ -2179,6 +2164,7 @@ function tick(time) {
   else if (game.phase === 'end' && falling.length) blocks = fallFrame(fallStart + 1450);
   else if (game.phase === 'end') blocks = collectBlocks(time);
   if (game.phase !== 'fall' && !(game.mode === 'daily' && game.phase === 'end' && !playback)) captureDailyFrame(time, blocks);
+  if (onlineActive()) queueOnlineState();
   drawFrame(blocks, dt);
   requestAnimationFrame(tick);
 }
@@ -2382,20 +2368,28 @@ function showOnlinePanel() {
   byId('replay-controls').hidden = true;
   const screen = byId('online-screen');
   const nameField = byId('online-name');
+  const serverField = byId('online-server');
   const codeField = byId('online-code');
   const error = byId('online-error');
   const choice = byId('online-choice');
   const joinPanel = byId('join-room-panel');
   const defaultCode = progress.onlineRoomCode || '';
   nameField.value = '';
+  serverField.value = multiplayer.backendUrl || location.origin;
   codeField.value = '';
   error.hidden = true;
   choice.hidden = false;
   joinPanel.dataset.open = 'false';
   joinPanel.setAttribute('aria-hidden', 'true');
+  joinPanel.inert = true;
   screen.hidden = false;
   document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === 'online')));
+  let pending = false;
   const run = async task => {
+    if (pending) return;
+    pending = true;
+    const controls = [...byId('online-setup').querySelectorAll('button')];
+    controls.forEach(button => button.disabled = true);
     error.hidden = true;
     try {
       await task();
@@ -2403,29 +2397,34 @@ function showOnlinePanel() {
     } catch (caught) {
       error.textContent = caught.message || 'Could not connect.';
       error.hidden = false;
+    } finally {
+      pending = false;
+      controls.forEach(button => button.disabled = false);
     }
   };
   byId('online-setup').onsubmit = event => {
     event.preventDefault();
-    if (joinPanel.dataset.open === 'true') run(() => joinOnlineRoom(codeField.value, nameField.value));
-    else run(() => createOnlineRoom(nameField.value));
+    if (joinPanel.dataset.open === 'true') run(() => joinOnlineRoom(codeField.value, nameField.value, serverField.value));
+    else run(() => createOnlineRoom(nameField.value, serverField.value));
   };
-  byId('create-room').onclick = () => run(() => createOnlineRoom(nameField.value));
+  byId('create-room').onclick = () => run(() => createOnlineRoom(nameField.value, serverField.value));
   byId('show-join-room').onclick = () => {
     choice.hidden = true;
     joinPanel.dataset.open = 'true';
     joinPanel.setAttribute('aria-hidden', 'false');
+    joinPanel.inert = false;
     codeField.value = cleanRoomCode(defaultCode);
     window.setTimeout(() => codeField.focus(), 120);
   };
   byId('join-back').onclick = () => {
     joinPanel.dataset.open = 'false';
     joinPanel.setAttribute('aria-hidden', 'true');
+    joinPanel.inert = true;
     choice.hidden = false;
     error.hidden = true;
     byId('show-join-room').focus();
   };
-  byId('join-room').onclick = () => run(() => joinOnlineRoom(codeField.value, nameField.value));
+  byId('join-room').onclick = () => run(() => joinOnlineRoom(codeField.value, nameField.value, serverField.value));
   nameField.focus();
 }
 
@@ -2454,7 +2453,7 @@ function resetGame() {
   const mode = game.mode;
   start(mode, game.players);
   requestAnimationFrame(() => centerView());
-  if (mode === 'online') pushOnlineState('reset', { reset: true });
+  if (mode === 'online') { online.awaitingTurn = false; pushOnlineState('reset', { reset: true }); }
 }
 
 document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => switchMode(button.dataset.mode)));
@@ -2504,7 +2503,7 @@ byId('rematch').addEventListener('click', () => {
   if (game.mode === 'daily') switchMode('solo');
   else if (game.mode === 'online') {
     if (!onlineIsHost()) return;
-    resetGame();
+    byId('restart').click();
   } else start(game.mode, game.players);
   canvas.focus({ preventScroll: true });
 });

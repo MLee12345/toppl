@@ -1,29 +1,63 @@
-# Toppl
+# Toppl: portable online multiplayer
 
-Toppl is a standalone browser prototype for a wooden tower stacking game with Solo Endless, Daily Tower, and cross-computer online rooms.
+The updated uploaded game is in `public/index.html`. Solo Endless and Daily Tower still run locally; Online Multiplayer replaces Pass & Play. The Node server serves the game, handles room APIs and WebSockets, and keeps rooms in memory. No accounts, database, external API, or backend service is required.
 
 ## Run locally
 
-```bash
-npm start
-```
+1. `npm install`
+2. `npm start`
+3. Open `http://localhost:8787`
 
-Open `http://localhost:8787`.
+Choose Online Multiplayer and optionally enter a display name (the field starts empty, with a Player placeholder). The **Game server** field defaults to the current site and remembers the last address used. For a separate Node server, enter its full public origin, such as `https://toppl-server.example.com`; use that exact same address on every computer. Create room enters a room immediately. On another computer, open the game site, choose Online Multiplayer, enter the same Game server address, press Join room, enter the six-character code, and press Join room. Back returns to the choices without losing the name. For LAN testing from the directly served Node game, use the server computer's IP, for example `http://192.168.1.20:8787`; localhost always refers to the computer you're using. Allow port 8787 through the server computer's firewall if needed. An HTTPS game page requires an HTTPS game server.
 
-## Online multiplayer
+The active player can pull/place/drop; everyone else can orbit and zoom. A landed block advances the turn. The latest tower, held block, physics joints, and collapse scene are broadcast approximately ten times per second. Incoming snapshots never change a spectator's camera. The active client simulates physics; the server owns turn permission, the accepted snapshot, and monotonically increasing state versions. This is a lightweight snapshot-sync model, **not** server-run physics or an anti-cheat engine.
 
-The Online Multiplayer tab replaces Pass & Play. One player creates a room and shares the room code. Other players open the same Toppl site, choose Online Multiplayer, enter their name and the room code, then join.
+## Reconnecting
 
-The included `server.js` serves `index.html`, creates rooms, handles WebSocket presence, syncs the tower state, and advances turns. It stores rooms in memory, so rooms reset when the server restarts.
+The browser adapter saves an opaque room token, player ID and room code in localStorage, separately for each backend address. The token proves room ownership without third-party cookies or player accounts, so public player IDs cannot steal turns. Never share or log the token. Interrupted WebSockets reconnect automatically while the page remains open. Reloading returns to the game's normal mode; use Join room to return to the room. The adapter also exposes `reconnect()` for explicit session restoration. Names and seats exist only in memory; clearing browser storage loses that identity.
 
-## Lovable wrapper
+Disconnected players are skipped when a move advances. If the **active** player disconnects mid-move, the room waits for their reconnect rather than discarding the held block or handing out an unfinished move. Only the room host can restart, including during another player's turn; restart asks for confirmation and resets both clients. Center view does not ask for confirmation and affects only that browser's camera.
 
-Lovable’s `index.tsx` wrapper can keep using an iframe pointed at `/toppl/index.html`. This server also serves that path so the existing wrapper works.
+## Deploy to a Node host
 
-If Lovable hosts the frontend separately from the Node server, point the iframe at the backend with a query parameter:
+Use Node 22 or later, one running process, and WebSocket support. Deploy this folder, not the surrounding Lovable/TanStack preview app. The portable Express server cannot be published as a long-running Node process through the Lovable publish button.
 
-```tsx
-<iframe className="toppl-game" src="/toppl/index.html?backend=https://YOUR-TOPPL-BACKEND.example.com" title="Toppl tower game" />
-```
+- **Render:** create a Node web service; build command `npm install`, start command `npm start`, health check `/health`.
+- **Railway:** deploy this folder as a Node service; start command `npm start` and generate a public domain.
+- **Fly.io:** use the included Dockerfile; configure `internal_port = 8787`, keep one machine running, and deploy it.
+- Any VPS or local Node host works with the same commands. For HTTPS, put a WebSocket-capable reverse proxy in front of the process. The browser automatically uses `wss://` on HTTPS.
 
-The backend must run `npm start` and expose both `/api/rooms` and `/ws`.
+Set `PUBLIC_ORIGIN=https://your-actual-backend-domain` on hosted HTTPS deployments. `PORT` defaults to 8787 and can be supplied by the host. `ALLOWED_ORIGINS` defaults to `*`, accepting valid HTTP/HTTPS browser origins including Lovable preview and deployed domains; set it to a comma-separated list of exact origins to restrict access. API preflights allow Content-Type and X-Toppl-Session, and API errors always return JSON. Requests omit cookies and authenticate room membership with the opaque token. You do not need a private key, API key, or authentication provider. Hosts may require an account or charge for hosting; the software itself has no service dependency.
+
+### Lovable preview and production frontend
+
+The preview has development-only proxies to the local Node process on port 8787. Published Lovable pages do not have those proxies: first deploy the portable Node folder on an HTTPS host with WebSocket support, then enter its public origin in the in-game **Game server** field on every computer. Alternatively, open the Lovable site with `?backend=https://your-actual-backend-domain`; the wrapper forwards this value to the game iframe and pre-fills the field. Both computers must use the **same backend URL**, not their own localhost.
+
+For a permanent frontend default, set the public build variable `VITE_TOPPL_BACKEND_URL` to that HTTPS URL before publishing. When embedding the HTML directly, use its `backend` query parameter or assign `window.TOPPL_BACKEND_URL` before the game script loads. A query parameter takes priority over the configured default. No backend URL is invented or deployed automatically. HTTPS frontends must use an HTTPS backend (`wss://` is selected automatically).
+
+Rooms expire after **six hours without room activity**, checked once per minute. Game updates, app pings, joins, and disconnects update activity; HTTP reads do not. Server restarts/deployments destroy all rooms. Do not scale across multiple instances: in-memory rooms are not shared. Disconnecting the active player pauses physics; the next snapshot resumes from their last accepted state.
+
+## API and protocol
+
+- `POST /api/rooms`, optional `{ "name": "Player name" }` → `{ roomCode, playerId, sessionToken, room }` (201).
+- `POST /api/rooms/:code/join`, `{ "name": "Player name", "playerId": "optional existing id" }` → `{ roomCode, playerId, sessionToken, room }`; existing identities require the matching `X-Toppl-Session` header or same-origin session cookie.
+- `GET /api/rooms/:code` → public room state (no private session credentials).
+- `/ws?room=ROOMCODE&playerId=PLAYERID&sessionToken=PRIVATE_ROOM_TOKEN` → WebSocket with room membership proof; the legacy same-origin cookie is also accepted. Configure reverse-proxy access logs not to record WebSocket query strings.
+
+Client messages: `state.update` with JSON-object `state` and `action` (`init`, `update`, `pull`, `extract`, `dock`, `move`, `fall`, and legacy `place`, `drop`, `reset`), `turn.advance`, `game.reset` with `state`, `ping`. An optional `version` rejects stale updates. A turn can only advance after an accepted `move` (sent after landing), or legacy `place`/`drop`. Client `force` flags never override permission. `state.update` with action `reset` is treated as a host-only reset.
+
+Server messages: `room.joined`, `room.presence`, `state.update`, `turn.update`, `game.reset`, `room.error`, `pong`, using the shapes in the supplied brief. Room codes are case-insensitive. Names are trimmed to 32 characters; rooms allow 16 player seats, 1000 total live rooms, and 256 KiB per state/message. These are simple safety caps, not matchmaking rules. Player numbers preserve join order. Public presence includes offline seats.
+
+## Verify
+
+`npm test` tests real HTTP and WebSocket clients, turn enforcement, resets, presence, session ownership, cross-origin CORS, JSON errors, reconnects, shared final state, and room expiry. To test the UI, use two separate browser profiles, create/join, finish a move, confirm both towers match and the guest receives the turn, then restart from the host and confirm both reset.
+
+## Files
+
+- `server.js`: Express, WebSockets, room lifecycle, and session proof.
+- `public/index.html`: original game with room controls and snapshot integration.
+- `public/multiplayer.js`: small browser connection/reconnect adapter.
+- `test/server.test.js`: backend regression tests.
+- `Dockerfile`, `.dockerignore`: optional deployment packaging.
+
+The surrounding Lovable project mirrors `public/` into `public/toppl/` and uses development-only proxies to the local Node process for interactive preview. A published static preview preserves Solo and Daily but cannot provide online rooms unless deployed with the portable Node server.

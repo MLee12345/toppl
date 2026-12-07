@@ -1,0 +1,285 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
+import { createTopplServer } from '../server.js';
+
+async function fixture(t, options = {}) {
+  const instance = createTopplServer(options);
+  instance.server.listen(0, '127.0.0.1');
+  await once(instance.server, 'listening');
+  const address = instance.server.address();
+  const base = `http://127.0.0.1:${address.port}`;
+  t.after(() => instance.close());
+  async function post(route, body = {}, cookie = '') {
+    const response = await fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body) });
+    return { status: response.status, cookie: response.headers.get('set-cookie')?.split(';')[0] || cookie, data: await response.json() };
+  }
+  async function connect(result) {
+    const ws = new WebSocket(`${base.replace('http:', 'ws:')}/ws?room=${result.data.roomCode}&playerId=${result.data.playerId}`, { headers: { Cookie: result.cookie } });
+    const queue = [];
+    const waiters = [];
+    ws.on('message', raw => {
+      const message = JSON.parse(raw.toString());
+      const index = waiters.findIndex(w => w.type === message.type);
+      if (index >= 0) { const [waiter] = waiters.splice(index, 1); clearTimeout(waiter.timer); waiter.resolve(message); }
+      else queue.push(message);
+    });
+    ws.next = type => {
+      const index = queue.findIndex(m => m.type === type);
+      if (index >= 0) return Promise.resolve(queue.splice(index, 1)[0]);
+      return new Promise((resolve, reject) => {
+        const waiter = { type, resolve, timer: setTimeout(() => { waiters.splice(waiters.indexOf(waiter), 1); reject(new Error(`Missing ${type}`)); }, 2500) };
+        waiters.push(waiter);
+      });
+    };
+    ws.sendMessage = message => ws.send(JSON.stringify(message));
+    await once(ws, 'open');
+    await ws.next('room.joined');
+    return ws;
+  }
+  const host = await post('/api/rooms', { name: 'Madeline' });
+  const guest = await post(`/api/rooms/${host.data.roomCode}/join`, { name: 'Alex' });
+  return { ...instance, base, post, connect, host, guest };
+}
+
+test('creates short rooms without accounts and stores names only in public room session state', async t => {
+  const f = await fixture(t);
+  assert.equal(f.host.status, 201);
+  assert.match(f.host.data.roomCode, /^[A-HJ-NP-Z2-9]{6}$/);
+  assert.equal(f.host.data.room.players[0].name, 'Madeline');
+  const response = await fetch(`${f.base}/api/rooms/${f.host.data.roomCode.toLowerCase()}`);
+  const room = await response.json();
+  assert.equal(room.players.length, 2);
+  assert.equal(room.players[1].number, 2);
+  assert.equal(room.turnPlayerId, f.host.data.playerId);
+  assert.equal(room.players[0].sessionKey, undefined);
+  const blank = await f.post('/api/rooms');
+  assert.equal(blank.data.room.players[0].name, 'Player 1');
+});
+
+test('only the active player can submit state', async t => {
+  const f = await fixture(t);
+  const guest = await f.connect(f.guest);
+  guest.sendMessage({ type: 'state.update', action: 'pull', state: { tower: [1] } });
+  assert.equal((await guest.next('room.error')).message, 'It is not your turn.');
+  assert.equal(f.rooms.get(f.host.data.roomCode).state, null);
+});
+
+test('broadcasts the same accepted tower state to other computers with increasing versions', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  const state = { tower: [{ blocks: [1, 2, 3] }], phase: 'carry' };
+  host.sendMessage({ type: 'state.update', action: 'pull', state });
+  const update = await guest.next('state.update');
+  assert.deepEqual(update.state, state);
+  assert.equal(update.version, 1);
+  assert.equal(update.playerId, f.host.data.playerId);
+  assert.deepEqual(f.rooms.get(f.host.data.roomCode).state, state);
+});
+
+test('turn advances in server join order after a completed move', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  host.sendMessage({ type: 'state.update', action: 'drop', state: { moves: 1 } });
+  host.sendMessage({ type: 'turn.advance' });
+  const turn = await guest.next('turn.update');
+  assert.equal(turn.turnPlayerId, f.guest.data.playerId);
+  host.sendMessage({ type: 'state.update', action: 'pull', state: { moves: 99 } });
+  assert.equal((await host.next('room.error')).message, 'It is not your turn.');
+  assert.equal(f.rooms.get(f.host.data.roomCode).state.moves, 1);
+});
+
+test('cannot advance a turn without placing or dropping', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  host.sendMessage({ type: 'turn.advance' });
+  assert.match((await host.next('room.error')).message, /Complete a place or drop/);
+  assert.equal(f.rooms.get(f.host.data.roomCode).turnPlayerId, f.host.data.playerId);
+});
+
+test('broadcasts reset and returns turn to the host', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  const state = { tower: [1, 2], moves: 0 };
+  host.sendMessage({ type: 'game.reset', state });
+  const reset = await guest.next('game.reset');
+  assert.deepEqual(reset.state, state);
+  assert.equal(reset.room.turnPlayerId, f.host.data.playerId);
+  assert.equal(reset.version, 1);
+});
+
+test('rejects spectator resets', async t => {
+  const f = await fixture(t);
+  const guest = await f.connect(f.guest);
+  guest.sendMessage({ type: 'game.reset', state: { moves: 0 } });
+  assert.equal((await guest.next('room.error')).message, 'Only the room host can restart.');
+  assert.equal(f.rooms.get(f.host.data.roomCode).version, 0);
+});
+
+test('reconnect preserves playerId, seat, and latest room state', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  host.sendMessage({ type: 'state.update', action: 'pull', state: { tower: [42] } });
+  await host.next('state.update');
+  host.close();
+  await once(host, 'close');
+  const reconnect = await f.post(`/api/rooms/${f.host.data.roomCode}/join`, { playerId: f.host.data.playerId }, f.host.cookie);
+  assert.equal(reconnect.status, 200);
+  assert.equal(reconnect.data.playerId, f.host.data.playerId);
+  assert.equal(reconnect.data.room.players.length, 2);
+  assert.deepEqual(reconnect.data.room.state, { tower: [42] });
+  const restored = await f.connect(reconnect);
+  restored.sendMessage({ type: 'ping' });
+  assert.equal((await restored.next('pong')).type, 'pong');
+});
+
+test('a public playerId cannot hijack a different browser session', async t => {
+  const f = await fixture(t);
+  const result = await f.post(`/api/rooms/${f.host.data.roomCode}/join`, { playerId: f.host.data.playerId }, f.guest.cookie);
+  assert.equal(result.status, 403);
+  const ws = new WebSocket(`${f.base.replace('http:', 'ws:')}/ws?room=${f.host.data.roomCode}&playerId=${f.host.data.playerId}`, { headers: { Cookie: f.guest.cookie } });
+  const [error] = await once(ws, 'error');
+  assert.match(error.message, /403/);
+});
+
+test('presence goes offline only after all sockets for that player disconnect', async t => {
+  const f = await fixture(t);
+  const first = await f.connect(f.host);
+  const second = await f.connect(f.host);
+  assert.equal(f.rooms.get(f.host.data.roomCode).players[0].connected, true);
+  first.close(); await once(first, 'close');
+  assert.equal(f.rooms.get(f.host.data.roomCode).players[0].connected, true);
+  second.close(); await once(second, 'close');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(f.rooms.get(f.host.data.roomCode).players[0].connected, false);
+});
+
+test('tower collapse final state is shared and available on reconnect', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  const final = { phase: 'end', falling: [{ id: 1, x: 3, y: 0 }], moves: 4 };
+  host.sendMessage({ type: 'state.update', action: 'pull', state: final });
+  assert.deepEqual((await guest.next('state.update')).state, final);
+  const publicState = await (await fetch(`${f.base}/api/rooms/${f.host.data.roomCode}`)).json();
+  assert.deepEqual(publicState.state, final);
+});
+
+test('inactive rooms expire after six hours while public reads do not prolong them', async t => {
+  let time = 1000;
+  const f = await fixture(t, { now: () => time });
+  time += 6 * 60 * 60 * 1000 - 1;
+  f.cleanup();
+  assert.equal(f.rooms.has(f.host.data.roomCode), true);
+  await fetch(`${f.base}/api/rooms/${f.host.data.roomCode}`);
+  time++;
+  f.cleanup();
+  assert.equal(f.rooms.has(f.host.data.roomCode), false);
+  assert.equal((await fetch(`${f.base}/api/rooms/${f.host.data.roomCode}`)).status, 404);
+});
+
+test('invalid messages and stale versions return errors without changing state', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  host.send('{broken');
+  await host.next('room.error');
+  host.sendMessage({ type: 'state.update', action: 'invented', state: {} });
+  assert.equal((await host.next('room.error')).message, 'Invalid action.');
+  host.sendMessage({ type: 'state.update', action: 'pull', state: null });
+  assert.equal((await host.next('room.error')).message, 'State must be a JSON object.');
+  host.sendMessage({ type: 'state.update', action: 'pull', state: {}, version: 99 });
+  assert.match((await host.next('room.error')).message, /out of date/);
+  assert.equal(f.rooms.get(f.host.data.roomCode).version, 0);
+});
+
+test('serves the original game and browser adapter as static files', async t => {
+  const f = await fixture(t);
+  assert.equal((await fetch(f.base + '/')).status, 200);
+  assert.equal((await fetch(f.base + '/multiplayer.js')).status, 200);
+  assert.equal((await fetch(f.base + '/server.js')).status, 404);
+});
+
+test('invalid browser origins cannot create rooms or crash WebSocket upgrades', async t => {
+  const f = await fixture(t);
+  const result = await fetch(`${f.base}/api/rooms`, { method: 'POST', headers: { Origin: 'null', 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(result.status, 403);
+  const ws = new WebSocket(`${f.base.replace('http:', 'ws:')}/ws?room=${f.host.data.roomCode}&playerId=${f.host.data.playerId}`, { headers: { Cookie: f.host.cookie, Origin: 'null' } });
+  const [error] = await once(ws, 'error');
+  assert.match(error.message, /403/);
+  assert.equal((await fetch(f.base + '/health')).status, 200);
+});
+
+test('cross-origin room creation, preflights and JSON errors work from preview and deployed domains', async t => {
+  const f = await fixture(t);
+  for (const origin of ['https://id-preview--8b1f9214-bd13-4ee7-b119-208416b8e050.lovable.app', 'https://playtoppl.lovable.app']) {
+    const preflight = await fetch(`${f.base}/api/rooms`, { method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type,x-toppl-session' } });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
+    assert.match(preflight.headers.get('access-control-allow-headers'), /X-Toppl-Session/);
+    const created = await fetch(`${f.base}/api/rooms`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: '{"name":"Player"}' });
+    assert.equal(created.status, 201);
+    assert.match((await created.json()).sessionToken, /^[a-f0-9]{64}$/);
+    const malformed = await fetch(`${f.base}/api/rooms`, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: '{broken' });
+    assert.equal(malformed.status, 400);
+    assert.equal(malformed.headers.get('access-control-allow-origin'), '*');
+    assert.equal(typeof (await malformed.json()).message, 'string');
+    const missing = await fetch(`${f.base}/api/missing`, { headers: { Origin: origin } });
+    assert.equal(missing.status, 404);
+    assert.deepEqual(await missing.json(), { message: 'API endpoint not found.' });
+  }
+});
+
+test('cross-origin reconnect requires a private room token, not a public player ID', async t => {
+  const f = await fixture(t);
+  const url = `${f.base}/api/rooms/${f.host.data.roomCode}/join`;
+  const response = await fetch(url, { method: 'POST', headers: { Origin: 'https://playtoppl.lovable.app', 'Content-Type': 'application/json', 'X-Toppl-Session': f.host.data.sessionToken }, body: JSON.stringify({ playerId: f.host.data.playerId }) });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).playerId, f.host.data.playerId);
+  const ws = new WebSocket(`${f.base.replace('http:', 'ws:')}/ws?room=${f.host.data.roomCode}&playerId=${f.host.data.playerId}&sessionToken=${f.guest.data.sessionToken}`, { headers: { Origin: 'https://playtoppl.lovable.app' } });
+  const [error] = await once(ws, 'error');
+  assert.match(error.message, /403/);
+});
+
+test('force cannot bypass turn ownership and the updated frontend completes a move before handoff', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  guest.sendMessage({ type: 'state.update', action: 'init', force: true, state: { moves: 99 } });
+  assert.equal((await guest.next('room.error')).message, 'It is not your turn.');
+  for (const action of ['init', 'extract', 'dock', 'update']) {
+    host.sendMessage({ type: 'state.update', action, state: { phase: 'place', moves: 0 } });
+    await host.next('state.update');
+    host.sendMessage({ type: 'turn.advance' });
+    assert.match((await host.next('room.error')).message, /Complete a place or drop/);
+  }
+  const state = { phase: 'pull', moves: 1, physics: { joints: [{ x: 0.2 }] }, scene: { layers: 13, blocks: [{ id: 1 }] } };
+  host.sendMessage({ type: 'state.update', action: 'move', state });
+  host.sendMessage({ type: 'turn.advance' });
+  const turn = await guest.next('turn.update');
+  assert.equal(turn.turnPlayerId, f.guest.data.playerId);
+  assert.deepEqual(turn.room.state, state);
+});
+
+test('the host can restart during a guest turn and both receive a fresh tower', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  host.sendMessage({ type: 'state.update', action: 'move', state: { moves: 1 } });
+  host.sendMessage({ type: 'turn.advance' });
+  await guest.next('turn.update');
+  const state = { phase: 'pull', moves: 0, tower: [1, 2, 3] };
+  host.sendMessage({ type: 'game.reset', state });
+  assert.deepEqual((await guest.next('game.reset')).state, state);
+  assert.equal(f.rooms.get(f.host.data.roomCode).turnPlayerId, f.host.data.playerId);
+});
+
+test('configured origin restrictions reject unlisted browser sites', async t => {
+  const f = await fixture(t, { allowedOrigins: 'https://playtoppl.lovable.app' });
+  const response = await fetch(`${f.base}/api/rooms`, { method: 'POST', headers: { Origin: 'https://unlisted.example', 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(response.status, 403);
+  assert.equal(typeof (await response.json()).message, 'string');
+});
