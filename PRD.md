@@ -63,6 +63,13 @@ To keep every tower unique, blocks spawn with distinct physical properties:
 - Live Spectating & Turn Reactions: While waiting for an opponent's turn, players can orbit the tower freely, see a live ghost outline of which block their opponent is touching, and trigger animated quick-chat stickers (Sweating Block, Evil Grin, Calculated, RIP Tower).
 - Disconnect & AFK Handling: If a player runs out the 15-second shot clock, the game automatically pulls and drops a random valid block on their behalf. Two consecutive timeouts forfeit the match.
 
+#### Current Multiplayer UX
+
+- Existing cross-computer tower snapshots, turn permission, reconnect behavior, and host reset flow remain unchanged.
+- Active rooms show a right-side chat panel with the four-digit room code, a copy button, player chips, the current turn owner, and recent room messages. Chat is an additive room message stream and does not alter the tower-state protocol.
+- Creating or joining a room requires a display name. The empty field shows the neutral `Player` placeholder, while the in-field dice action generates a large adjective+noun combination bank (14,000+ combinations) for quick anonymous names; the empty-room status pill stays hidden until a room exists.
+- Room codes are numeric and four digits long for easier verbal sharing and copy/paste.
+
 ### Streaks
 
 To drive daily habit formation and social accountability, Toppl features a dual-tier streak system:
@@ -97,6 +104,11 @@ Players earn two non-pay-to-win currencies through gameplay: Timber Tokens (soft
 ### Technical and Experience Requirements
 
 - Deterministic Physics Engine: Multiplayer matches must use synchronized, deterministic rigid-body physics so both players see the exact same wobble and collapse in real time with minimal latency (<100ms).
+- Physics Rules: Standard wood blocks use explicit mass, static friction, kinetic friction, restitution, and inertia. Each supported tower section evaluates its mass-weighted centre of gravity against the convex contact polygon; damped angular motion, static friction, kinetic sliding, and impact impulses keep supported rows seated while the tower settles. A sustained centre-of-gravity overhang triggers collapse, and the resulting physics is serialized through the existing multiplayer snapshots.
+- Physical Feedback: Landings use impact-energy-driven wood thumps and filtered contact noise; extraction uses friction-sensitive scrape noise; collapses use a low-frequency impact bed. Canvas rendering adds a depth gradient, contact shadows, grain, and face shading to make the same physical events visually legible.
+- Placement Rendering: A dropped block is committed to its target immediately and rendered once, eliminating a translucent preview/falling-block race and preserving the block’s material shade after landing.
+- Occlusion Rendering: Structural rows are painted bottom-to-top, with camera-space depth used only between blocks in the same row; this keeps the tower solid while preserving believable same-layer occlusion.
+- Backend Configuration: The client uses its current origin by default so a self-hosted Node deployment works immediately; a hosted multiplayer backend is supplied explicitly through the `backend` query parameter or `TOPPL_BACKEND_URL`. Same-origin, file, and sandboxed preview values are treated as the local default, while older saved references to the retired Render URL are migrated away. The local server accepts the browser’s opaque `Origin: null` from `file://` pages for both HTTP and WebSocket room connections. No stale deployment URL is used as a default.
 - Performance: Maintain a locked 60 FPS on mid-range mobile devices and mobile web browsers, even when 60+ physics objects are colliding simultaneously.
 - Instant Rematch Loop: Post-game collapse screen must allow a zero-loading-screen rematch within 2 seconds.
 - Offline Support: Solo Endless mode and Local Pass & Play must work fully offline, syncing streak progress and earned Timber Tokens automatically once reconnected.

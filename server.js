@@ -6,7 +6,7 @@ import path from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const CODE_ALPHABET = '0123456789';
 const ACTIONS = new Set(['pull', 'place', 'drop', 'reset', 'init', 'update', 'extract', 'dock', 'move', 'fall']);
 
 export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.now, staticDir = path.join(directory, 'public'), publicOrigin = process.env.PUBLIC_ORIGIN, allowedOrigins = process.env.ALLOWED_ORIGINS || '*' } = {}) {
@@ -41,18 +41,18 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     return value;
   }
   const sessionFrom = (req) => /(?:^|;\s*)topplSession=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
-  const publicRoom = (room) => ({ code: room.code, createdAt: room.createdAt, updatedAt: room.updatedAt, version: room.version, hostId: room.hostId, turnPlayerId: room.turnPlayerId, players: room.players.map(({ sessionKey, ...player }) => player), state: room.state });
+  const publicRoom = (room) => ({ code: room.code, createdAt: room.createdAt, updatedAt: room.updatedAt, version: room.version, hostId: room.hostId, turnPlayerId: room.turnPlayerId, players: room.players.map(({ sessionKey, ...player }) => player), state: room.state, chat: room.chat.slice(-50) });
   const send = (ws, data) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
   const broadcast = (room, data) => { for (const ws of peers.get(room.code) ?? []) send(ws, data); };
   const touch = (room) => { room.updatedAt = now(); };
   function code() {
     let result;
-    do { result = [...randomBytes(6)].map((v) => CODE_ALPHABET[v % CODE_ALPHABET.length]).join(''); } while (rooms.has(result));
+    do { result = [...randomBytes(4)].map((v) => CODE_ALPHABET[v % CODE_ALPHABET.length]).join(''); } while (rooms.has(result));
     return result;
   }
   function name(value, number) {
-    if (value !== undefined && typeof value !== 'string') throw new Error('Name must be text.');
-    return value?.trim().slice(0, 32) || `Player ${number}`;
+    if (typeof value !== 'string' || !value.trim()) throw new Error('Enter a name before joining the room.');
+    return value.trim().slice(0, 32);
   }
   function addPlayer(room, value, sessionKey) {
     const player = { id: randomUUID(), name: name(value, room.players.length + 1), number: room.players.length + 1, connected: false, joinedAt: now(), lastSeenAt: now(), sessionKey };
@@ -63,6 +63,10 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
   function originAllowed(req) {
     const origin = req.headers.origin;
     if (!origin) return true;
+    // Browsers use the opaque `null` origin for local file:// pages and
+    // sandboxed previews. The room still requires its session token; allow
+    // this origin so the documented local file workflow can use HTTP/WS.
+    if (origin === 'null') return true;
     try {
       const url = new URL(origin);
       if (!['http:', 'https:'].includes(url.protocol)) return false;
@@ -76,8 +80,9 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
   });
   app.post('/api/rooms', (req, res) => {
     if (rooms.size >= 1000) return res.status(503).json({ message: 'Room limit reached. Try later.' });
-    const room = { code: code(), createdAt: now(), updatedAt: now(), version: 0, hostId: '', turnPlayerId: '', players: [], state: null, canAdvance: false };
-    const player = addPlayer(room, req.body?.name, session(req, res));
+    const room = { code: code(), createdAt: now(), updatedAt: now(), version: 0, hostId: '', turnPlayerId: '', players: [], state: null, canAdvance: false, chat: [] };
+    if (typeof req.body?.name !== 'string' || !req.body.name.trim()) return res.status(400).json({ message: 'Enter a name before creating a room.' });
+    const player = addPlayer(room, req.body.name, session(req, res));
     room.hostId = player.id;
     room.turnPlayerId = player.id;
     rooms.set(room.code, room);
@@ -95,6 +100,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
       player = room.players.find((p) => p.sessionKey === key);
       if (!player) {
         if (room.players.length >= 16) return res.status(409).json({ message: 'Room is full.' });
+        if (typeof req.body?.name !== 'string' || !req.body.name.trim()) return res.status(400).json({ message: 'Enter a name before joining the room.' });
         player = addPlayer(room, req.body?.name, key);
       }
     }
@@ -146,6 +152,14 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
         player.lastSeenAt = now();
         touch(room);
         if (message.type === 'ping') { send(ws, { type: 'pong' }); return; }
+        if (message.type === 'chat.message') {
+          if (typeof message.text !== 'string' || !message.text.trim()) throw new Error('Chat messages cannot be empty.');
+          const chatMessage = { id: randomUUID(), playerId: player.id, name: player.name, text: message.text.trim().slice(0, 240), sentAt: now() };
+          room.chat.push(chatMessage);
+          if (room.chat.length > 50) room.chat.splice(0, room.chat.length - 50);
+          broadcast(room, { type: 'chat.message', message: chatMessage });
+          return;
+        }
         const reset = message.type === 'game.reset' || message.action === 'reset';
         if (reset ? player.id !== room.hostId : player.id !== room.turnPlayerId) throw new Error(reset ? 'Only the room host can restart.' : 'It is not your turn.');
         if (message.type === 'turn.advance') {

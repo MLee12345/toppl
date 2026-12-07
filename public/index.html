@@ -30,6 +30,7 @@
   [hidden] { display: none !important; }
   .icon { display: inline-block; flex: none; width: 17px; height: 17px; vertical-align: middle; }
   .game-layout { min-height: 100svh; }
+  .game-layout.chat-open .arena { margin-right: min(320px, 31vw); }
   .game-controls, .splitter { display: none; }
   .topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: clamp(12px, 2vw, 28px); padding: clamp(12px, 2svh, 20px) clamp(14px, 3vw, 36px); border-bottom: 1px solid var(--line); }
   .splitter { position: relative; cursor: col-resize; touch-action: none; background: transparent; border-inline: 1px solid #dedbd0; }
@@ -88,6 +89,8 @@
   .stage-top { position: absolute; inset: 12px 12px auto; display: flex; justify-content: space-between; pointer-events: none; }
   .stage-indicators { align-self: start; flex-wrap: wrap; gap: 7px 12px; }
   .local-turn { font-size: 12px; font-weight: 650; }
+  .local-turn[data-your-turn="true"] { color: #fff; padding: 5px 9px; border-radius: 999px; background: var(--green); box-shadow: 0 3px 12px #3445352e; }
+  .local-turn[data-your-turn="false"] { color: #5f4c35; padding: 5px 9px; border-radius: 999px; background: #eee3cd; }
   .stability { gap: 7px; align-self: start; padding: 5px 0 5px 3px; color: #425341; font-size: 12px; font-weight: 650; }
   .status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .stability[data-state="warning"] { color: #835023; }
@@ -141,7 +144,11 @@
   .online-lede { margin: 0 0 20px; font-size: 15px; color: var(--muted); }
   .online-setup { display: grid; gap: 12px; text-align: left; }
   .online-field { display: grid; gap: 6px; color: var(--ink); font-size: 12px; font-weight: 650; }
+  .online-name-row { position: relative; display: block; }
   .online-field input { width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 6px; padding: 0 11px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-weight: 500; }
+  .online-name-row input { min-width: 0; padding-right: 48px; }
+  .dice-button { position: absolute; top: 5px; right: 5px; width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 5px; background: #f1ecdf; font-size: 18px; line-height: 1; }
+  .dice-button:hover { background: #e7decc; }
   .online-field input::placeholder { color: #817d70; font-weight: 500; }
   .online-field input:focus-visible { outline: 0; border-color: #7d7a6f; box-shadow: 0 0 0 2px #7d7a6f24; }
   .online-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -150,6 +157,27 @@
   .join-room-panel[data-open="true"] { max-height: 150px; opacity: 1; transform: translateY(0); }
   .join-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .online-error { margin: 0; color: #a53c31; text-align: center; font-size: 13px; }
+  .chat-panel { position: fixed; z-index: 4; inset: 0 0 0 auto; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; width: min(320px, 31vw); min-width: 252px; border-left: 1px solid var(--line); background: #f8f7f1f5; box-shadow: -12px 0 34px #2d2a2114; backdrop-filter: blur(9px); }
+  .chat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 15px 11px; border-bottom: 1px solid var(--line); }
+  .chat-head h2 { font-size: 16px; letter-spacing: -.02em; }
+  .chat-room-code { display: flex; align-items: center; gap: 5px; margin-top: 3px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .14em; }
+  .copy-code { min-height: 25px; padding: 0 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 0; }
+  .copy-code:hover { background: #ebe9df; }
+  .turn-banner { margin: 11px 12px 7px; padding: 11px 12px; border: 1px solid #d6d2c5; border-radius: 7px; background: #efede4; }
+  .turn-banner[data-your-turn="true"] { border-color: #8c9e8a; background: #e8eee7; }
+  .turn-banner strong { display: block; font-size: 14px; }
+  .turn-banner small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; line-height: 1.35; }
+  .room-players { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .room-player { padding: 3px 6px; border-radius: 999px; background: #e3e0d5; color: #605c51; font-size: 10px; font-weight: 650; }
+  .room-player[data-active="true"] { background: #d2e1d1; color: #2f5135; }
+  .chat-messages { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; margin: 0; padding: 10px 12px 14px; list-style: none; }
+  .chat-empty { margin: auto 10px; color: var(--muted); font-size: 12px; line-height: 1.45; text-align: center; }
+  .chat-message { align-self: flex-start; max-width: 92%; padding: 7px 9px; border-radius: 8px 8px 8px 2px; background: #ebe8df; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+  .chat-message[data-self="true"] { align-self: flex-end; border-radius: 8px 8px 2px 8px; background: #dce8da; }
+  .chat-message strong { display: block; margin-bottom: 2px; color: var(--muted); font-size: 10px; }
+  .chat-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 10px 12px 13px; border-top: 1px solid var(--line); background: #f8f7f1; }
+  .chat-form input { min-width: 0; min-height: 36px; border: 1px solid var(--line); border-radius: 5px; padding: 0 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; }
+  .chat-form button { min-height: 36px; padding: 0 10px; border: 1px solid var(--green); border-radius: 5px; background: var(--green); color: #fff; font-size: 12px; font-weight: 700; }
   dialog.help-dialog[open] { animation: help-in .18s ease-out both; }
   dialog.help-dialog.is-closing { animation: help-out .16s ease-in both; }
   @keyframes help-in {
@@ -184,6 +212,7 @@
     .header-actions .text-button span, .restart span { display: none; }
   }
   @media (max-width: 740px) {
+    .game-layout.chat-open .arena { margin-right: 0; }
     .topbar { gap: 8px; padding: 10px 12px 8px; }
     .brand-group { gap: 8px; }
     .tagline { max-width: 96px; font-size: 11px; }
@@ -194,6 +223,7 @@
     .stage-top { inset: 7px 7px auto; }
     .replay-controls { grid-template-columns: 34px minmax(0, 1fr) auto; }
     .replay-controls .text-button { grid-column: 1 / -1; justify-self: end; }
+    .chat-panel { inset: auto 0 0; width: 100%; min-width: 0; height: min(52svh, 390px); border-top: 1px solid var(--line); border-left: 0; }
   }
 @media (prefers-reduced-motion: reduce) { .join-room-panel { transition: none; } }
 </style>
@@ -263,7 +293,7 @@
           <p class="online-lede">Start a tower room or join with a code.</p>
           <form class="online-setup" id="online-setup">
             <label class="online-field">Name
-              <input id="online-name" aria-label="Your name" type="text" maxlength="24" value="" placeholder="Player">
+              <span class="online-name-row"><input id="online-name" aria-label="Your name" type="text" maxlength="24" value="" placeholder="Player" required><button class="dice-button" id="generate-name" type="button" aria-label="Generate a random name" title="Generate a random name">🎲</button></span>
             </label>
             <input id="online-server" type="hidden" value="">
             <div class="online-actions" id="online-choice">
@@ -272,7 +302,7 @@
             </div>
             <div class="join-room-panel" id="join-room-panel" data-open="false" aria-hidden="true">
               <label class="online-field">Room code
-                <input id="online-code" aria-label="Room code" type="text" maxlength="8" value="" placeholder="ABCDE" autocomplete="off">
+                <input id="online-code" aria-label="Room code" type="text" inputmode="numeric" maxlength="4" value="" placeholder="1234" autocomplete="off">
               </label>
               <div class="join-actions">
                 <button class="secondary" type="button" id="join-back">Back</button>
@@ -285,6 +315,14 @@
       </div>
     </div>
   </main>
+  <aside class="chat-panel" id="chat-panel" aria-label="Room chat" hidden>
+    <div class="chat-head">
+      <div><h2>Room chat</h2><div class="chat-room-code">ROOM <span id="room-code-value">----</span><button class="copy-code" id="copy-room-code" type="button">Copy</button></div></div>
+    </div>
+    <div class="turn-banner" id="turn-banner"><strong id="turn-banner-title">Waiting for room</strong><small id="turn-banner-detail">Join to see turns and room chat.</small><div class="room-players" id="room-players"></div></div>
+    <ol class="chat-messages" id="chat-messages" aria-live="polite"><li class="chat-empty" id="chat-empty">Send a message to your room while you wait for the next move.</li></ol>
+    <form class="chat-form" id="chat-form"><input id="chat-input" type="text" maxlength="240" autocomplete="off" placeholder="Say something…" aria-label="Chat message"><button type="submit">Send</button></form>
+  </aside>
 </div>
 
 <dialog id="dialog" aria-labelledby="dialog-title">
@@ -317,6 +355,14 @@ const MAX_PLACEMENT_DRAG = .34;
 const MAX_ALIGNMENT_OFFSET = .21;
 const PULL_DISTANCE = LENGTH - EDGE;
 const DROP_ACCELERATION = 35;
+// Simulation units are metres, kilograms and seconds.  The canvas is only a
+// projection; these values are deliberately shared by every client so a
+// multiplayer move produces the same result on each screen.
+const GRAVITY = 9.81;
+const WOOD_MASS = 1;
+const WOOD_STATIC_FRICTION = .62;
+const WOOD_KINETIC_FRICTION = .46;
+const WOOD_RESTITUTION = .08;
 const START_ANGLE = 0.62;
 const RESET_TOWER_SEED = 'first-tower';
 const ZOOM_MIN = .62;
@@ -355,7 +401,13 @@ function paintIcon(icon) {
 document.querySelectorAll('canvas[data-icon]').forEach(paintIcon);
 
 const storeKey = 'toppl-progress-v1';
-const requestedBackend = new URLSearchParams(location.search).get('backend') || window.TOPPL_BACKEND_URL || 'https://toppl-server.onrender.com';
+// Use the page's own origin by default. A hosted backend is opt-in via the
+// `backend` query parameter or TOPPL_BACKEND_URL; never point players at a
+// stale hard-coded deployment. Clear the legacy Render URL from older saves.
+const legacyBackend = 'https://toppl-server.onrender.com';
+const defaultBackend = location.protocol === 'file:' ? 'http://127.0.0.1:8787' : '';
+const configuredBackend = (new URLSearchParams(location.search).get('backend') || window.TOPPL_BACKEND_URL || defaultBackend).replace(/\/$/, '');
+const requestedBackend = configuredBackend === legacyBackend ? '' : configuredBackend;
 let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5, onlineName: '', onlinePlayerId: '', onlineRoomCode: '', onlineBackend: '' };
 try {
   const saved = JSON.parse(localStorage.getItem(storeKey));
@@ -363,10 +415,15 @@ try {
 } catch {
   // Play still works when browser storage is unavailable.
 }
-const backendOrigin = (requestedBackend || progress.onlineBackend || '').replace(/\/$/, '');
+const savedBackend = progress.onlineBackend === legacyBackend ? '' : progress.onlineBackend;
+const backendOrigin = (requestedBackend || savedBackend || '').replace(/\/$/, '');
 const multiplayer = new window.TopplMultiplayer({ backendUrl: backendOrigin });
 function persist() {
   try { localStorage.setItem(storeKey, JSON.stringify(progress)); } catch {}
+}
+if (progress.onlineBackend === legacyBackend) {
+  progress.onlineBackend = '';
+  persist();
 }
 
 let appliedSplit = .5, splitDrag = null;
@@ -464,22 +521,26 @@ function copyGameState(source = game) {
 }
 
 function cleanRoomCode(code) {
-  return String(code || '').replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 8);
+  return String(code || '').replace(/[^0-9]/g, '').slice(0, 4);
 }
 
 function normalizeOnlineServer(value) {
   const input = String(value || '').trim();
-  if (!input) return '';
+  // The default backend is this page. Hidden setup fields can expose `null`
+  // for file/sandbox origins, so treat both forms as same-origin too.
+  if (!input || input === 'null' || input === location.origin) return '';
   const candidate = /^[a-z][a-z\d+.-]*:\/\//i.test(input) ? input : `http://${input}`;
   let url;
   try { url = new URL(candidate); }
   catch { throw new Error('Enter a valid game server address, such as https://toppl-server.example.com.'); }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new Error('Use only the game server address, including http:// or https://, without a page path.');
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error('Enter a valid HTTP or HTTPS game server address.');
   }
   if (location.protocol === 'https:' && url.protocol !== 'https:') {
     throw new Error('This game page uses HTTPS, so its game server must also use HTTPS.');
   }
+  // Frontends are often hosted below a path. The Node game server exposes
+  // its API at the origin root, so normalize accidental page paths away.
   return url.origin;
 }
 
@@ -519,7 +580,7 @@ function onlineCanControl() {
 function onlineStatusText() {
   if (!onlineActive()) return '';
   if (online.connecting) return 'Connecting room…';
-  if (!online.room) return 'Create or join a room.';
+  if (!online.room) return '';
   const room = `Room ${online.room.code}`;
   const players = online.room.players || [];
   const names = players.map(player => player.id === online.playerId ? `${player.name} (you)` : player.name).join(', ');
@@ -581,6 +642,54 @@ function leaveOnline() {
   online.scene = null;
   online.awaitingTurn = false;
   online.connecting = false;
+  layout.classList.remove('chat-open');
+  byId('chat-panel').hidden = true;
+}
+
+function renderRoomChat() {
+  const panel = byId('chat-panel');
+  const room = online.room;
+  const open = onlineActive() && Boolean(room);
+  panel.hidden = !open;
+  layout.classList.toggle('chat-open', open);
+  if (!open) return;
+  byId('room-code-value').textContent = room.code || '----';
+  const turn = currentTurnPlayer();
+  const yourTurn = Boolean(turn && turn.id === online.playerId);
+  const banner = byId('turn-banner');
+  banner.dataset.yourTurn = String(yourTurn);
+  byId('turn-banner-title').textContent = turn ? (yourTurn ? 'Your turn' : `${turn.name} is moving`) : 'Waiting for turn';
+  byId('turn-banner-detail').textContent = yourTurn ? 'Pull a block below the top three layers.' : 'You can orbit the tower and chat while you wait.';
+  const players = byId('room-players');
+  players.replaceChildren(...(room.players || []).map(player => {
+    const chip = document.createElement('span');
+    chip.className = 'room-player';
+    chip.dataset.active = String(player.id === room.turnPlayerId);
+    chip.textContent = `${player.name}${player.id === online.playerId ? ' · you' : ''}`;
+    return chip;
+  }));
+  const list = byId('chat-messages');
+  const messages = room.chat || [];
+  list.replaceChildren();
+  if (!messages.length) {
+    const empty = document.createElement('li');
+    empty.className = 'chat-empty';
+    empty.textContent = 'Send a message to your room while you wait for the next move.';
+    list.append(empty);
+  } else {
+    for (const message of messages) {
+      const item = document.createElement('li');
+      item.className = 'chat-message';
+      item.dataset.self = String(message.playerId === online.playerId);
+      const author = document.createElement('strong');
+      author.textContent = message.playerId === online.playerId ? 'You' : message.name;
+      const text = document.createElement('span');
+      text.textContent = message.text;
+      item.append(author, text);
+      list.append(item);
+    }
+    list.scrollTop = list.scrollHeight;
+  }
 }
 
 function applyOnlineRoom(room) {
@@ -589,6 +698,7 @@ function applyOnlineRoom(room) {
   online.roomCode = room.code || online.roomCode;
   progress.onlineRoomCode = online.roomCode;
   persist();
+  renderRoomChat();
   syncUI();
   if (game.phase === 'end') showEnd(false);
 }
@@ -645,9 +755,14 @@ function handleOnlineMessage(message) {
     if (message.playerId !== online.playerId || message.type === 'game.reset') applyOnlineState(message.state);
   } else if (message.type === 'room.error') {
     byId('game-status').textContent = message.message || 'Online room error.';
+  } else if (message.type === 'chat.message') {
+    if (online.room) {
+      online.room.chat = [...(online.room.chat || []), message.message].slice(-50);
+      renderRoomChat();
+    }
   }
 }
-for (const type of ['room.joined', 'room.presence', 'turn.update', 'state.update', 'game.reset', 'room.error']) {
+for (const type of ['room.joined', 'room.presence', 'turn.update', 'state.update', 'game.reset', 'room.error', 'chat.message']) {
   multiplayer.addEventListener(type, event => handleOnlineMessage(event.detail));
 }
 for (const type of ['connection.closed', 'connection.error']) {
@@ -659,7 +774,8 @@ for (const type of ['connection.closed', 'connection.error']) {
 }
 
 async function enterOnlineRoom(name, code = '') {
-  online.name = String(name || 'Player').trim().slice(0, 24) || 'Player';
+  online.name = String(name || '').trim().slice(0, 24);
+  if (!online.name) throw new Error('Enter a name or roll the dice for one.');
   progress.onlineName = online.name;
   persist();
   start('online');
@@ -707,6 +823,19 @@ function randomFor(seed) {
   };
 }
 
+// 120 x 120 gives the name roller more than fourteen thousand combinations
+// without sending a dictionary over the network or needing an account.
+const nameAdjectives = 'Amber Ancient Arctic Astonishing Autumn Azure Balanced Bashful Bright Breezy Bronze Calm Careful Celestial Cheerful Clever Cloudy Coastal Cosmic Cozy Crimson Curious Daring Dawn Desert Dizzy Dreamy Dusty Electric Emerald Fair Fearless Fern Fierce Fluffy Frosty Galactic Gentle Golden Graceful Green Hasty Hazel Hidden Honey Icy Indigo Jolly Jovial Keen Kind Lively Lucky Lunar Magic Marble Merry Misty Mossy Mystic Nimble Noble Noisy Northern Odd Olive Onyx Orange Orchid Pacific Patient Peachy Peppery Plucky Polished Prismatic Proud Purple Quick Quiet Radiant Rainy Rapid Rare Rebel Red Regal Reliable Retro Rising Rocky Rosy Royal Ruby Rusty Saffron Salty Scarlet Secret Shady Shimmering Silky Silver Sleepy Smiling Sneaky Solar Sonic Sparkling Spirited Spry Steady Stellar Stormy Sunny Swift Teal Tender Thunderous Tiny Toasty Topaz Tranquil Tropical Twilight Velvet Verdant Vibrant Violet Warm Wandering Wild Windy Wise Witty Wooden Zealous Zesty'.split(' ');
+const nameNouns = 'Acorn Albatross Alpaca Anchor Angel Antelope Apple Armadillo Arrow Aspen Astronaut Badger Bandit Banyan Bard Basil Beaver Beetle Birch Blossom Bluebird Bonfire Bongo Bookworm Bison Bramble Breeze Brook Buffalo Cactus Cardinal Caribou Castle Cedar Cheetah Cherry Comet Compass Condor Cookie Copper Coral Coyote Cricket Cypress Dandelion Dolphin Dragon Driftwood Eagle Echo Elk Falcon Fern Firefly Finch Fjord Fox Galaxy Gecko Ghost Giraffe Glacier Glider Goblin Goose Granite Griffin Grove Hamster Harbor Hawk Hazel Hedgehog Heron Honeybee Horizon Hummingbird Jackal Jaguar Juniper Kestrel Kiwi Koala Lantern Lark Lava Lemur Lightning Lion Lotus Lynx Maple Marmot Meadow Merlin Meteor Mink Moonbeam Moose Moth Mountain Narwhal Nimbus Nova Oak Octopus Olive Onyx Orca Otter Owl Panda Panther Pebble Penguin Phoenix Pine Pixel Planet Plover Poppy Prairie Prism Puffin Quail Quartz Raven Redwood Robin Rocket Rook Sable Sailor Salmon Saturn Sequoia Shadow Shark Skipper Sparrow Spruce Starfish Starling Starlight Summit Swan Swiftfire Tanglewood Tiger Timber Toad Topaz Tornado Toucan Trailblazer Trout Tulip Turtle Valley Viper Waffle Walrus Wanderer Weasel Whale Willow Wolf Wombat Wren Yeti Zebra Zephyr'.split(' ');
+function randomNamePart(list) {
+  const values = new Uint32Array(1);
+  try { globalThis.crypto?.getRandomValues(values); } catch { values[0] = Math.floor(Math.random() * 0xffffffff); }
+  return list[values[0] % list.length];
+}
+function randomPlayerName() {
+  return `${randomNamePart(nameAdjectives)} ${randomNamePart(nameNouns)}`;
+}
+
 
 
 function initialTower(seed, daily, layers = LAYERS) {
@@ -716,7 +845,11 @@ function initialTower(seed, daily, layers = LAYERS) {
     offset: daily ? (random() - .5) * .17 : 0,
     slots: Array.from({ length: 3 }, (_, slot) => ({
       id: row * 3 + slot,
-      grain: Math.floor(random() * 100)
+      grain: Math.floor(random() * 100),
+      mass: WOOD_MASS,
+      staticFriction: WOOD_STATIC_FRICTION,
+      kineticFriction: WOOD_KINETIC_FRICTION,
+      restitution: WOOD_RESTITUTION
     }))
   }));
 }
@@ -945,30 +1078,91 @@ function updateSound() {
   paintIcon(icon);
 }
 
-function tone(frequency, duration = .13, type = 'sine', volume = .06) {
-  if (progress.muted || !window.AudioContext) return;
+function audioContext() {
+  if (progress.muted || !window.AudioContext) return null;
   try {
     audio ||= new AudioContext();
     if (audio.state === 'suspended') audio.resume().catch(() => {});
-    const oscillator = audio.createOscillator();
-    const gain = audio.createGain();
+    return audio;
+  } catch { return null; }
+}
+
+function tone(frequency, duration = .13, type = 'sine', volume = .06) {
+  const context = audioContext();
+  if (!context) return;
+  try {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    const start = context.currentTime;
     oscillator.type = type;
-    oscillator.frequency.setValueAtTime(frequency, audio.currentTime);
-    oscillator.frequency.exponentialRampToValueAtTime(Math.max(35, frequency * .57), audio.currentTime + duration);
-    gain.gain.setValueAtTime(volume, audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(.001, audio.currentTime + duration);
-    oscillator.connect(gain).connect(audio.destination);
-    oscillator.start();
-    oscillator.stop(audio.currentTime + duration);
+    oscillator.frequency.setValueAtTime(frequency, start);
+    oscillator.frequency.exponentialRampToValueAtTime(Math.max(35, frequency * .57), start + duration);
+    gain.gain.setValueAtTime(.001, start);
+    gain.gain.exponentialRampToValueAtTime(volume, start + .012);
+    gain.gain.exponentialRampToValueAtTime(.001, start + duration);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start(start);
+    oscillator.stop(start + duration + .015);
   } catch {}
+}
+
+// Short filtered noise gives wood a transient and a little scrape texture;
+// pure oscillator beeps make impacts feel synthetic even when their pitch is
+// correct. The buffer is generated locally, so no asset or network request
+// is needed and every interaction remains responsive offline.
+function noiseBurst(duration = .12, volume = .08, cutoff = 1100, highpass = 90) {
+  const context = audioContext();
+  if (!context) return;
+  try {
+    const length = Math.max(1, Math.floor(context.sampleRate * duration));
+    const buffer = context.createBuffer(1, length, context.sampleRate);
+    const data = buffer.getChannelData(0);
+    let previous = 0;
+    for (let index = 0; index < length; index++) {
+      const white = Math.random() * 2 - 1;
+      previous = previous * .72 + white * .28;
+      data[index] = previous;
+    }
+    const source = context.createBufferSource();
+    const lowpass = context.createBiquadFilter();
+    const highpassFilter = context.createBiquadFilter();
+    const gain = context.createGain();
+    const start = context.currentTime;
+    source.buffer = buffer;
+    lowpass.type = 'lowpass';
+    lowpass.frequency.setValueAtTime(cutoff, start);
+    highpassFilter.type = 'highpass';
+    highpassFilter.frequency.setValueAtTime(highpass, start);
+    gain.gain.setValueAtTime(Math.max(.001, volume), start);
+    gain.gain.exponentialRampToValueAtTime(.001, start + duration);
+    source.connect(highpassFilter).connect(lowpass).connect(gain).connect(context.destination);
+    source.start(start);
+    source.stop(start + duration + .015);
+  } catch {}
+}
+
+function impactSound(energy = .5) {
+  const strength = clamp(energy, .08, 1.35);
+  noiseBurst(.09 + strength * .06, .035 + strength * .06, 800 + strength * 900, 70);
+  tone(92 + strength * 28, .18 + strength * .08, 'triangle', .025 + strength * .035);
+}
+
+let lastScrapeSound = 0;
+function scrapeSound(distance, resistance) {
+  const time = now();
+  if (Math.abs(distance) < .018 || time - lastScrapeSound < 58) return;
+  lastScrapeSound = time;
+  const energy = clamp(Math.abs(distance) * (1 + resistance * .32), .02, .35);
+  noiseBurst(.045 + energy * .06, .012 + energy * .045, 1500 + resistance * 260, 180);
 }
 
 function syncUI() {
   const { mode, phase } = game;
   document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
   const localTurn = byId('local-turn');
-  localTurn.hidden = mode !== 'online' || phase === 'end' || phase === 'fall';
+  localTurn.hidden = mode !== 'online' || !online.room || phase === 'end' || phase === 'fall';
   localTurn.textContent = localTurn.hidden ? '' : onlineStatusText();
+  localTurn.dataset.yourTurn = String(onlineActive() && onlineCanControl());
   updateDailyTab();
   const restartDisabled = (mode === 'daily' && game.started) || (mode === 'online' && !onlineIsHost());
   byId('restart').disabled = restartDisabled;
@@ -1064,6 +1258,7 @@ function pullBlock(delta) {
   const kick = clamp(advance * (1.96 + overlap * .60), -.92, .92) / inertia;
   const across = Math.abs(kick) * (slot - 1) * .28;
   disturbTower(row + 1, alongX ? kick : across, alongX ? across : kick);
+  scrapeSound(advance, friction);
   tension += Math.max(0, Math.abs(advance) - .12) * .24 + Math.abs(advance) * .046;
 
   if (Math.abs(slide) > .04 && !game.started) {
@@ -1202,10 +1397,9 @@ function placeBlock() {
   const from = previewBlock();
   const to = centerOf(target, target.slot, target.shift);
   const distance = Math.max(.10, from.y - target.row * RISE);
-  const airtime = 1000 * Math.sqrt(2 * distance / DROP_ACCELERATION);
   const viewLayers = game.tower.length;
   const targetPose = poses[target.row] || poses.at(-1) || IDENTITY;
-  dropMotion = { id: block.id, row: target.row, start: now(), distance, airtime, from, to,
+  dropMotion = { id: block.id, row: target.row, start: now(), distance, airtime: 0, from, to,
     pose: targetPose, viewLayers, impacted: false };
   docking = null;
   if (target.newRow) game.tower.push({ orientation: target.orientation, slots: [null, null, null] });
@@ -1213,9 +1407,9 @@ function placeBlock() {
   contactsDirty = true;
   game.phase = 'place';
   lastCountdown = null;
-  syncUI();
-  saveDaily();
-  pushOnlineState('update');
+  // Commit the drop immediately. The placed block is the only authoritative
+  // render, so there is no transparent preview to race against it.
+  landBlock(dropMotion.start);
 }
 
 function landBlock(time) {
@@ -1223,9 +1417,13 @@ function landBlock(time) {
   dropMotion.impacted = true;
   contactsDirty = true;
   const { to, row } = dropMotion;
-  disturbTower(row, to.x * .32, to.z * .32);
-  tension += .11;
-  tone(195, .13, 'triangle', .075);
+  const landed = game.tower[row]?.slots.find(block => block?.id === dropMotion.id);
+  const velocity = Math.sqrt(2 * DROP_ACCELERATION * dropMotion.distance);
+  const restitution = clamp(Number(landed?.restitution) || WOOD_RESTITUTION, 0, .9);
+  const impactScale = clamp(1 + restitution * 1.8 + velocity * .025, 1, 1.65);
+  disturbTower(row, to.x * .32 * impactScale, to.z * .32 * impactScale);
+  tension += .07 + velocity * .008;
+  impactSound(.35 + velocity * .055);
   navigator.vibrate?.(20);
   finishTurn();
 }
@@ -1243,7 +1441,7 @@ function finishTurn() {
   dropMotion = null;
   syncUI();
   saveDaily();
-  tone(500, .15);
+  tone(500, .15, 'sine', .045);
   pushOnlineState('move', { advance: true });
 }
 
@@ -1272,6 +1470,18 @@ function footprint(row, block, index, slot) {
   const acrossZ = row.orientation === 0 ? WIDTH / 2 : LENGTH / 2;
   return { ...center, left: center.x - acrossX, right: center.x + acrossX,
     near: center.z - acrossZ, far: center.z + acrossZ };
+}
+
+function blockMass(block) {
+  return Math.max(.05, Number(block?.mass) || WOOD_MASS);
+}
+
+function blockStaticFriction(block) {
+  return clamp(Number(block?.staticFriction) || WOOD_STATIC_FRICTION, .05, 1.5);
+}
+
+function blockKineticFriction(block) {
+  return clamp(Number(block?.kineticFriction) || WOOD_KINETIC_FRICTION, .03, 1.2);
 }
 
 function turn(a, b, c) {
@@ -1316,12 +1526,23 @@ function refreshContacts() {
     }
     joint.blocks = blocks;
     joint.hull = convexHull(points);
+    const mass = blocks.reduce((total, block) => total + blockMass(block.block), 0);
+    const staticFriction = blocks.length
+      ? blocks.reduce((total, block) => total + blockStaticFriction(block.block), 0) / blocks.length
+      : WOOD_STATIC_FRICTION;
+    const kineticFriction = blocks.length
+      ? blocks.reduce((total, block) => total + blockKineticFriction(block.block), 0) / blocks.length
+      : WOOD_KINETIC_FRICTION;
+    joint.rowMass = mass;
+    joint.staticFriction = staticFriction;
+    joint.kineticFriction = kineticFriction;
+    joint.inertia = Math.max(.02, mass * (LENGTH * LENGTH + WIDTH * WIDTH) / 12);
     return joint;
   });
   let load = 0;
   for (let index = joints.length - 1; index >= 0; index--) {
     const joint = joints[index];
-    load += joint.blocks.length;
+    load += joint.rowMass;
     const xs = joint.hull.map(([x]) => x);
     const zs = joint.hull.map(([, z]) => z);
     const span = joint.hull.length ? Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) : 0;
@@ -1343,10 +1564,11 @@ function assessBalance() {
     const joint = joints[index];
     for (const block of joint.blocks) {
       const center = transform(poses[index], block.x, index * RISE + BLOCK_HEIGHT / 2, block.z);
-      x += center[0];
-      y += center[1];
-      z += center[2];
-      mass++;
+      const weight = blockMass(block.block);
+      x += center[0] * weight;
+      y += center[1] * weight;
+      z += center[2] * weight;
+      mass += weight;
     }
     joint.tx = joint.biasX || 0;
     joint.tz = joint.biasZ || 0;
@@ -1355,11 +1577,13 @@ function assessBalance() {
     const testPoint = [cx, cz];
     let outside = joint.hull.length < 3 ? 1 : -Infinity;
     let forceX = cx, forceZ = cz;
+    let margin = Infinity;
     joint.hull.forEach((a, i, hull) => {
       const b = hull[(i + 1) % hull.length];
       const dx = b[0] - a[0], dz = b[1] - a[1];
       const length = Math.hypot(dx, dz);
       const overhang = -turn(a, b, testPoint) / length;
+      margin = Math.min(margin, -overhang);
       if (overhang > outside) {
         outside = overhang;
         forceX = dz / length;
@@ -1371,6 +1595,12 @@ function assessBalance() {
       joint.tx += forceX * torque;
       joint.tz += forceZ * torque;
     }
+    // A support can cancel gravity while the centre of mass remains inside
+    // the contact polygon. Once the centre crosses an edge there is no
+    // restoring normal-force moment and the row starts to rotate.
+    joint.comX = cx;
+    joint.comZ = cz;
+    joint.contactMargin = Math.max(0, margin);
     if (outside > worst.outside) worst = { outside, forceX, forceZ, index };
   }
   return worst;
@@ -1404,6 +1634,12 @@ function polygon(points, fill, stroke, lineWidth = 1) {
 
 function drawStage(hasBlocks) {
   ctx.clearRect(0, 0, width, height);
+  const backdrop = ctx.createLinearGradient(0, 0, 0, height);
+  backdrop.addColorStop(0, '#ecece4');
+  backdrop.addColorStop(.54, '#e7e7dc');
+  backdrop.addColorStop(1, '#d9d9cd');
+  ctx.fillStyle = backdrop;
+  ctx.fillRect(0, 0, width, height);
   if (!hasBlocks) return;
 
   // A soft contact shadow anchors the stack to the tabletop.
@@ -1702,13 +1938,19 @@ function drawFrame(blocks, dt, recordingFrame = null) {
   const sin = Math.sin(rotation), cos = Math.cos(rotation);
   const loose = recordingFrame?.loose ?? (game.phase === 'fall' || (game.phase === 'end' && !dailyResultTower));
   let renderBlocks = blocks;
-  if (!recordingFrame && game.phase === 'place') {
+  // During the physical drop the tower already contains the authoritative
+  // block. Do not also draw its placement ghost and carry preview on top of
+  // it; those are only useful before the drop begins.
+  if (!recordingFrame && game.phase === 'place' && !dropping) {
     renderBlocks = [...blocks, placementShadowBlock(placementTarget())];
   }
   const order = renderBlocks.map(block => {
     const [x, y, z] = transform(block.pose || IDENTITY, block.x, block.y + BLOCK_HEIGHT / 2, block.z);
     const depth = (x + (block.dx || 0)) * sin + (z + (block.dz || 0)) * cos;
-    return { block, depth, layer: loose ? depth + (y + (block.dy || 0)) * pitch : block.row };
+    // Keep structural rows intact. Depth only resolves overlap within a row;
+    // globally sorting by depth lets upper rows paint holes through the stack.
+    const layer = loose ? depth + (y + (block.dy || 0)) * pitch : block.row;
+    return { block, depth, layer };
   });
   order.sort((a, b) => a.layer - b.layer || a.depth - b.depth || a.block.id - b.block.id);
   for (const { block } of order) {
@@ -1718,7 +1960,7 @@ function drawFrame(blocks, dt, recordingFrame = null) {
     for (const block of blocks) if (block.preview) drawBlock(block);
   } else if (game.phase === 'carry') {
     drawBlock(carriedBlock());
-  } else if (game.phase === 'place') {
+  } else if (game.phase === 'place' && !dropMotion) {
     drawBlock(previewBlock());
   }
 }
@@ -1963,7 +2205,8 @@ function collapse(time, balance, blocks) {
   }
   carry = null;
   docking = null;
-  tone(75, .7, 'triangle', .19);
+  noiseBurst(.65, .11, 520, 38);
+  tone(62, .72, 'sawtooth', .12);
   navigator.vibrate?.([45, 30, 80]);
   syncUI();
   completeDay();
@@ -2044,7 +2287,8 @@ function disturbTower(index, x, z) {
     const heightGain = belowImpact ? 1 : 1 + distance * .075;
     const lag = belowImpact ? 1 : 1 + Math.sin((distance + 1) * 1.18) * .14;
     const loadEase = 1 / Math.sqrt(Math.max(1, joint.load || 1) / 7);
-    const weight = falloff * heightGain * lag * loadEase;
+    const rotationalResponse = 1 / Math.sqrt(Math.max(.25, joint.inertia || 1));
+    const weight = falloff * heightGain * lag * loadEase * rotationalResponse;
     joint.vx += x * weight;
     joint.vz += z * weight;
     joint.biasX += x * weight * .026;
@@ -2056,6 +2300,9 @@ function disturbTower(index, x, z) {
 
 function stepJoints(dt) {
   let peak = 0;
+  // A fixed, damped integration keeps contact motion smooth at 60 FPS. The
+  // previous torque pass was too aggressive: it injected vertical-looking
+  // energy into the composed poses instead of letting the stack settle.
   const steps = Math.max(1, Math.ceil(dt * 150));
   const step = dt / steps;
   for (let i = 0; i < steps; i++) {
@@ -2095,8 +2342,11 @@ function stepJoints(dt) {
   for (let index = 0; index < joints.length; index++) {
     const joint = joints[index];
     const heightRatio = joints.length > 1 ? index / (joints.length - 1) : 0;
-    joint.slipX = clamp(joint.slipX + joint.slideX * (1 - friction) / 10.5, -.07, .07);
-    joint.slipZ = clamp(joint.slipZ + joint.slideZ * (1 - friction) / 10.5, -.07, .07);
+    const staticImpulse = joint.staticFriction * Math.max(.05, joint.load || 1) * GRAVITY * dt * .035;
+    const slideX = Math.sign(joint.slideX) * Math.max(0, Math.abs(joint.slideX) - staticImpulse);
+    const slideZ = Math.sign(joint.slideZ) * Math.max(0, Math.abs(joint.slideZ) - staticImpulse);
+    joint.slipX = clamp(joint.slipX + slideX * (1 - friction) / 10.5, -.07, .07);
+    joint.slipZ = clamp(joint.slipZ + slideZ * (1 - friction) / 10.5, -.07, .07);
     joint.slideX *= friction;
     joint.slideZ *= friction;
     joint.biasX *= biasFriction;
@@ -2421,6 +2671,11 @@ function showOnlinePanel() {
     byId('show-join-room').focus();
   };
   byId('join-room').onclick = () => run(() => joinOnlineRoom(codeField.value, nameField.value, serverField.value));
+  byId('generate-name').onclick = () => {
+    nameField.value = randomPlayerName();
+    nameField.dispatchEvent(new Event('input', { bubbles: true }));
+    nameField.focus();
+  };
   nameField.focus();
 }
 
@@ -2467,6 +2722,34 @@ byId('sound').addEventListener('click', () => {
   updateSound();
   persist();
   tone(500, .1);
+});
+byId('chat-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const input = byId('chat-input');
+  const text = input.value.trim();
+  if (!text || !onlineConnected()) return;
+  if (sendOnline('chat.message', { text })) input.value = '';
+});
+byId('copy-room-code').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const code = online.room?.code;
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(code);
+    button.textContent = 'Copied';
+    setTimeout(() => { button.textContent = 'Copy'; }, 1200);
+  } catch {
+    const fallback = document.createElement('textarea');
+    fallback.value = code;
+    fallback.style.position = 'fixed';
+    fallback.style.opacity = '0';
+    document.body.append(fallback);
+    fallback.select();
+    try { document.execCommand('copy'); } catch {}
+    fallback.remove();
+    button.textContent = 'Copied';
+    setTimeout(() => { button.textContent = 'Copy'; }, 1200);
+  }
 });
 byId('help').addEventListener('click', () => openDialog('How to play',
   '<ol><li><strong>Pull.</strong> Tap a block below the locked top three layers. Drag along its length to slide it out.</li><li><strong>Place.</strong> Drag the extracted block up to the top and let the game turn it. Drag it into position, let go, then click the block to drop it. The game lines up the blocks automatically.</li><li><strong>Keep going.</strong> The turn advances once the block lands. The tower keeps wobbling and can still fall.</li></ol><p>Drag empty space to orbit. While carrying or placing, you can also drag the stack to orbit. Scroll or pinch to zoom. With the arena focused, use Enter to act, the arrow keys to pan or place, and N to nudge a gripped block.</p>'));

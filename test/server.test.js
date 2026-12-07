@@ -46,7 +46,7 @@ async function fixture(t, options = {}) {
 test('creates short rooms without accounts and stores names only in public room session state', async t => {
   const f = await fixture(t);
   assert.equal(f.host.status, 201);
-  assert.match(f.host.data.roomCode, /^[A-HJ-NP-Z2-9]{6}$/);
+  assert.match(f.host.data.roomCode, /^\d{4}$/);
   assert.equal(f.host.data.room.players[0].name, 'Madeline');
   const response = await fetch(`${f.base}/api/rooms/${f.host.data.roomCode.toLowerCase()}`);
   const room = await response.json();
@@ -55,7 +55,20 @@ test('creates short rooms without accounts and stores names only in public room 
   assert.equal(room.turnPlayerId, f.host.data.playerId);
   assert.equal(room.players[0].sessionKey, undefined);
   const blank = await f.post('/api/rooms');
-  assert.equal(blank.data.room.players[0].name, 'Player 1');
+  assert.equal(blank.status, 400);
+  assert.match(blank.data.message, /name/i);
+});
+
+test('adds room chat without changing the synchronized tower state', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  host.sendMessage({ type: 'chat.message', text: 'Nice pull!' });
+  const message = await guest.next('chat.message');
+  assert.equal(message.message.name, 'Madeline');
+  assert.equal(message.message.text, 'Nice pull!');
+  assert.equal(f.rooms.get(f.host.data.roomCode).state, null);
+  assert.equal(f.rooms.get(f.host.data.roomCode).version, 0);
 });
 
 test('only the active player can submit state', async t => {
@@ -203,14 +216,24 @@ test('serves the original game and browser adapter as static files', async t => 
   assert.equal((await fetch(f.base + '/server.js')).status, 404);
 });
 
-test('invalid browser origins cannot create rooms or crash WebSocket upgrades', async t => {
+test('file origins can create rooms and open WebSockets for local play', async t => {
   const f = await fixture(t);
-  const result = await fetch(`${f.base}/api/rooms`, { method: 'POST', headers: { Origin: 'null', 'Content-Type': 'application/json' }, body: '{}' });
+  const result = await fetch(`${f.base}/api/rooms`, { method: 'POST', headers: { Origin: 'null', 'Content-Type': 'application/json' }, body: '{"name":"File Player"}' });
+  assert.equal(result.status, 201);
+  const created = await result.json();
+  const ws = new WebSocket(`${f.base.replace('http:', 'ws:')}/ws?room=${created.roomCode}&playerId=${created.playerId}`, { headers: { Cookie: result.headers.get('set-cookie')?.split(';')[0], Origin: 'null' } });
+  await once(ws, 'open');
+  ws.close();
+  assert.equal((await fetch(f.base + '/health')).status, 200);
+});
+
+test('invalid browser origins cannot create rooms or crash WebSocket upgrades', async t => {
+  const f = await fixture(t, { allowedOrigins: 'https://allowed.example' });
+  const result = await fetch(`${f.base}/api/rooms`, { method: 'POST', headers: { Origin: 'https://untrusted.example', 'Content-Type': 'application/json' }, body: '{"name":"Player"}' });
   assert.equal(result.status, 403);
-  const ws = new WebSocket(`${f.base.replace('http:', 'ws:')}/ws?room=${f.host.data.roomCode}&playerId=${f.host.data.playerId}`, { headers: { Cookie: f.host.cookie, Origin: 'null' } });
+  const ws = new WebSocket(`${f.base.replace('http:', 'ws:')}/ws?room=${f.host.data.roomCode}&playerId=${f.host.data.playerId}`, { headers: { Cookie: f.host.cookie, Origin: 'https://untrusted.example' } });
   const [error] = await once(ws, 'error');
   assert.match(error.message, /403/);
-  assert.equal((await fetch(f.base + '/health')).status, 200);
 });
 
 test('cross-origin room creation, preflights and JSON errors work from preview and deployed domains', async t => {
