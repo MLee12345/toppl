@@ -1732,26 +1732,34 @@ function drawStage(hasBlocks) {
   ctx.fillRect(0, 0, width, height);
   if (!hasBlocks) return;
 
-  // A soft contact shadow anchors the stack to the tabletop. Keep its anchor
-  // in world space so it follows the tower when the view is panned or the
-  // base is offset; the old fixed offset made it detach from the stack at
-  // some angles.
-  const base = game?.tower?.[0];
-  const baseCenter = base ? centerOf(base, 1, 0) : { x: 0, z: 0 };
-  const [x, y, z] = transform(poses[0] || IDENTITY, baseCenter.x, 0, baseCenter.z);
-  const [screenX, screenY] = project(x, y, z);
-  const radius = Math.max(90, 2.65 * scale);
-  const shadow = ctx.createRadialGradient(0, 0, scale * .24, 0, 0, radius);
-  shadow.addColorStop(0, '#3d392840');
-  shadow.addColorStop(.52, '#55544424');
-  shadow.addColorStop(1, '#55544400');
-  ctx.save();
-  ctx.translate(screenX, screenY + scale * .10);
-  ctx.fillStyle = shadow;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, radius, radius * (.25 + pitch * .16), 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+}
+
+function drawLandingSurface(blocks) {
+  if (!blocks?.length) return;
+  const world = blocks.map(block => {
+    const [x, , z] = transform(block.pose || IDENTITY, block.x, block.y + BLOCK_HEIGHT / 2, block.z);
+    return { x: x + (block.dx || 0), z: z + (block.dz || 0) };
+  });
+  // The floor is intentionally implicit: contact rings use the same camera
+  // projection as the blocks without introducing a visible rectangle.
+  blocks.forEach((block, index) => {
+    const point = world[index];
+    const [screenX, screenY] = project(point.x, 0, point.z);
+    const floorY = Number.isFinite(block.floorY) ? block.floorY : Math.max(0, block.y);
+    const height = Math.max(0, floorY + (block.dy || 0));
+    const contact = 1 - clamp(height / .85, 0, 1);
+    const length = Math.max(16, LENGTH * scale * .52);
+    const width = Math.max(5, WIDTH * scale * (.18 + pitch * .18));
+    ctx.save();
+    ctx.translate(screenX, screenY + scale * .035);
+    ctx.rotate(block.angle - rotation);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${.08 + contact * .18})`;
+    ctx.lineWidth = Math.max(.7, scale * .012);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, length, width, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  });
 }
 
 // Row poses are composed from the bottom up. Each joint rocks around a
@@ -2016,22 +2024,6 @@ function placementShadowBlock(target) {
   };
 }
 
-function placementShadowVisible(target) {
-  if (target.newRow) return true;
-  const row = game.tower[target.row];
-  const center = centerOf(target, target.slot, target.shift);
-  const targetDepth = center.x * Math.sin(rotation) + center.z * Math.cos(rotation);
-  // A ghost is only a landing guide. If another block is in front of the
-  // landing slot, letting the ghost paint after that block creates a dark
-  // sliver across its top face.
-  return !row.slots.some((block, slot) => {
-    if (!block || slot === target.slot) return false;
-    const other = centerOf(row, slot, block.shift || 0);
-    const otherDepth = other.x * Math.sin(rotation) + other.z * Math.cos(rotation);
-    return otherDepth > targetDepth + WIDTH * .28;
-  });
-}
-
 function drawFrame(blocks, dt, recordingFrame = null) {
   if (!width || !height) return;
   ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
@@ -2050,24 +2042,35 @@ function drawFrame(blocks, dt, recordingFrame = null) {
   drawables = [];
   const sin = Math.sin(rotation), cos = Math.cos(rotation);
   const loose = recordingFrame?.loose ?? (game.phase === 'fall' || (game.phase === 'end' && !dailyResultTower));
-  let renderBlocks = blocks;
+  const visibleBlocks = loose ? blocks.map(block => {
+    const lowest = lowestBlockY(block, block.angle || 0, block.roll || 0);
+    const dy = Math.max(block.dy || 0, -lowest);
+    return dy === (block.dy || 0) ? block : { ...block, dy };
+  }) : blocks;
+  let renderBlocks = visibleBlocks;
+  if (loose) drawLandingSurface(visibleBlocks);
   // During the physical drop the tower already contains the authoritative
   // block. Do not also draw its placement ghost and carry preview on top of
   // it; those are only useful before the drop begins.
   if (!recordingFrame && game.phase === 'place' && !dropping) {
     const target = placementTarget();
-    if (placementShadowVisible(target)) renderBlocks = [...blocks, placementShadowBlock(target)];
+    // Always draw the guide. Normal same-row depth sorting lets neighboring
+    // blocks cover only the portion that should be physically occluded.
+    renderBlocks = [...blocks, placementShadowBlock(target)];
   } else if (recordingFrame && onlineActive() && !onlineCanControl() &&
       game.phase === 'place' && held && placement) {
     // Remote scenes contain the moving preview, but the shadow is rebuilt
     // locally so depth visibility follows this viewer's camera.
     const target = placementTarget();
     const sceneBlocks = blocks.filter(block => !block.ghost);
-    renderBlocks = placementShadowVisible(target)
-      ? [...sceneBlocks, placementShadowBlock(target)] : sceneBlocks;
+    renderBlocks = [...sceneBlocks, placementShadowBlock(target)];
   }
   const order = renderBlocks.map(block => {
-    const [x, y, z] = transform(block.pose || IDENTITY, block.x, block.y + BLOCK_HEIGHT / 2, block.z);
+    const pulled = game.phase === 'pull' && selected?.row === block.row && selected.slot === block.slot;
+    const restingCenter = pulled
+      ? centerOf(game.tower[block.row], block.slot, block.shift || 0)
+      : { x: block.x, z: block.z };
+    const [x, y, z] = transform(block.pose || IDENTITY, restingCenter.x, block.y + BLOCK_HEIGHT / 2, restingCenter.z);
     const depth = (x + (block.dx || 0)) * sin + (z + (block.dz || 0)) * cos;
     // Keep structural rows intact. Depth only resolves overlap within a row;
     // globally sorting by depth lets upper rows paint holes through the stack.
@@ -2307,6 +2310,25 @@ function drawDailyReplay(time, dt) {
   drawFrame(blocks, dt, frame);
 }
 
+function lowestBlockY(block, angle = block.angle || 0, roll = block.roll || 0) {
+  const angleCos = Math.cos(angle), angleSin = Math.sin(angle);
+  const rollCos = Math.cos(roll), rollSin = Math.sin(roll);
+  let lowest = Infinity;
+  for (const x of [-LENGTH / 2, LENGTH / 2]) {
+    for (const y of [-BLOCK_HEIGHT / 2, BLOCK_HEIGHT / 2]) {
+      for (const z of [-WIDTH / 2, WIDTH / 2]) {
+        const rolledX = x * rollCos - y * rollSin;
+        const rolledY = x * rollSin + y * rollCos;
+        const localX = block.x + rolledX * angleCos - z * angleSin;
+        const localY = block.y + BLOCK_HEIGHT / 2 + rolledY;
+        const localZ = block.z + rolledX * angleSin + z * angleCos;
+        lowest = Math.min(lowest, transform(block.pose || IDENTITY, localX, localY, localZ)[1]);
+      }
+    }
+  }
+  return lowest;
+}
+
 function collapse(time, balance, blocks) {
   if (game.mode === 'daily' && game.date === day()) {
     const completed = readDailyResult();
@@ -2321,20 +2343,21 @@ function collapse(time, balance, blocks) {
   game.phase = 'fall';
   game.started = true;
   fallStart = time;
-  const failedRow = balance.index;
-  const sideX = balance.forceX, sideZ = balance.forceZ;
   const scatter = randomFor(`${game.date}-${game.moves}-fall`);
   falling = blocks.map(block => ({
     ...block,
     gripped: false,
-    vx: sideX * (.55 + block.y * .31) + (scatter() - .5) * 2.1,
-    vz: sideZ * (.55 + block.y * .31) + (scatter() - .5) * 2.1,
+    floorY: Math.max(0, lowestBlockY(block)),
+    // Once the tower has toppled, blocks drop straight down from their
+    // current positions instead of being pulled toward the collapse edge.
+    vx: 0,
+    vz: 0,
     spin: (scatter() - .5) * 4,
     rollSpeed: (scatter() - .5) * 3,
-    delay: block.row < failedRow ? Math.min(.42, (failedRow - block.row) * .05) : (block.row - failedRow) * .014
+    delay: 0
   }));
   if (carried) {
-    falling.push({ ...carried, preview: false, row: game.tower.length, vx: sideX, vz: sideZ,
+    falling.push({ ...carried, preview: false, row: game.tower.length, floorY: Math.max(0, lowestBlockY(carried)), vx: 0, vz: 0,
       spin: 1, rollSpeed: 1.8, delay: 0 });
   }
   carry = null;
@@ -2361,17 +2384,23 @@ function fallFrame(time) {
   return falling.map(block => {
     if (elapsed <= block.delay) return block;
     const dt = elapsed - block.delay;
-    const airborne = Math.sqrt(Math.max(0, block.y) / 6.6);
+    const floorY = Number.isFinite(block.floorY) ? block.floorY : Math.max(0, lowestBlockY(block));
+    const airborne = Math.sqrt(Math.max(0, floorY) * 2 / GRAVITY);
     const travel = Math.min(dt, airborne + .28);
     const tumble = Math.min(dt, airborne + .14);
-    const ground = dt >= airborne;
+    const angle = block.angle + block.spin * travel;
+    const roll = dt >= airborne ? 0 : Math.sin(block.rollSpeed * tumble) * Math.min(1, (airborne - dt) * 7);
+    let dy = -Math.min(floorY, .5 * GRAVITY * dt * dt);
+    // Rotation can change which corner is lowest; never let that corner pass
+    // through the table plane.
+    dy = Math.max(dy, -lowestBlockY(block, angle, roll));
+    const ground = floorY <= .001 || dy <= -floorY + .001;
     return {
-      ...block, dx: block.vx * travel, dy: -Math.min(block.y, 6.6 * dt * dt), dz: block.vz * travel,
-      roll: ground ? 0 : Math.sin(block.rollSpeed * tumble) * Math.min(1, (airborne - dt) * 7),
-      angle: block.angle + block.spin * travel,
-      pose: block.pose && block.pose !== IDENTITY
-        ? block.pose.map((value, index) => IDENTITY[index] + (value - IDENTITY[index]) * clamp((airborne - dt) / .16, 0, 1))
-        : IDENTITY
+      ...block, dx: 0, dy, dz: 0,
+      roll, angle,
+      // Keep the collapse pose fixed so changing orientation does not also
+      // translate the block toward the tower centre.
+      pose: block.pose || IDENTITY
     };
   });
 }
