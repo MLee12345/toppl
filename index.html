@@ -157,7 +157,7 @@
   .online-error { margin: 0; color: #a53c31; text-align: center; font-size: 13px; }
   .room-rail { position: fixed; z-index: 4; top: 88px; bottom: 12px; left: 12px; display: grid; align-content: start; gap: 20px; width: 230px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #f8f7f1f5; box-shadow: 12px 0 34px #2d2a210b; backdrop-filter: blur(9px); overflow: hidden; }
   .room-code-block { display: grid; gap: 4px; }
-  .room-code-label, .room-rail h3 { color: var(--muted); font-size: 10px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+  .room-code-label, .room-rail h3 { color: var(--muted); font-size: 11px; font-weight: 750; letter-spacing: normal; }
   .room-code-line { display: flex; align-items: center; gap: 7px; }
   .room-code-line strong { color: var(--ink); font-size: 20px; letter-spacing: .12em; }
   .copy-code { display: inline-grid; place-items: center; width: 28px; min-height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--muted); font-size: 16px; line-height: 1; }
@@ -165,7 +165,7 @@
   .room-rail h3 { margin: 0 0 8px; }
   .room-players { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
   .room-player { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 8px; border: 1px solid #e1ded3; border-radius: 8px; background: #f3f1e9; color: var(--muted); font-size: 12px; font-weight: 650; }
-  .room-player[data-active="true"] { color: var(--muted); }
+  .room-player[data-active="true"] { border-color: #b8cdb7; background: #d2e1d1; color: #2f5135; }
   .turn-marker { display: none; }
   .room-player-name { min-width: 0; white-space: nowrap; }
   .room-player-you { color: var(--muted); font-size: 10px; font-weight: 500; }
@@ -721,7 +721,6 @@ function applyOnlineRoom(room) {
   if (!room) return;
   online.room = room;
   online.roomCode = room.code || online.roomCode;
-  progress.onlineRoomCode = online.roomCode;
   persist();
   renderRoomChat();
   syncUI();
@@ -2696,7 +2695,6 @@ function showOnlinePanel() {
   const error = byId('online-error');
   const choice = byId('online-choice');
   const joinPanel = byId('join-room-panel');
-  const defaultCode = progress.onlineRoomCode || '';
   nameField.value = '';
   serverField.value = multiplayer.backendUrl || defaultBackend;
   codeField.value = '';
@@ -2736,7 +2734,7 @@ function showOnlinePanel() {
     joinPanel.dataset.open = 'true';
     joinPanel.setAttribute('aria-hidden', 'false');
     joinPanel.inert = false;
-    codeField.value = cleanRoomCode(defaultCode);
+    codeField.value = '';
     window.setTimeout(() => codeField.focus(), 120);
   };
   byId('join-back').onclick = () => {
