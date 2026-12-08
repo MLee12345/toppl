@@ -74,7 +74,7 @@ To keep every tower unique, blocks spawn with distinct physical properties:
 - Room codes are exactly four numeric digits. Clients reject outdated servers that return another format so joining remains predictable across computers.
 - The multiplayer setup does not expose a server field. Hosted pages use the shared HTTPS backend by default; local Node/file pages use their local fallback, and a different backend can be selected through deployment/query configuration (`?backend=` or `TOPPL_BACKEND_URL`) without exposing infrastructure details in the game UI.
 - Chat failures are surfaced inside the Chat panel, reconnecting chat can be retried without reloading the room, and a missed turn-advance is retried so clients do not remain frozen between turns. Existing cross-computer snapshots and turn authorization remain unchanged.
-- Multiplayer collapse results show `You won!` or `You lost`, the player whose move caused the collapse, and every connected player's completed move count. Any connected player can choose `Play again`; the additive `game.rematch` message resets the shared tower for everyone and starts the new round with the player who clicked it, without changing cross-computer snapshot or turn authorization behavior.
+- Multiplayer collapse results show `You won!` or `You lost`; the detail reads `You toppled the tower.` when the local player caused the collapse, otherwise `<player name> toppled the tower.`. The result no longer includes a move-count summary. Players must explicitly choose `Play again` to enter the rematch; the additive rematch-ready flow keeps unselected players out until they opt in, then resets the shared tower without changing cross-computer snapshot or turn authorization behavior.
 
 ### Streaks
 

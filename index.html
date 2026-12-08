@@ -108,12 +108,6 @@
   .end-card h2, .dialog-head h2 { font-size: 27px; letter-spacing: -.035em; }
   .end-card p { margin: 10px 0 20px; font-size: 15px; line-height: 1.5; color: var(--muted); }
   .end-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
-  .online-result { margin: 0 0 18px; }
-  .online-result-summary { margin: 0 0 9px; color: var(--muted); font-size: 13px; }
-  .online-result-players { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; text-align: left; }
-  .online-result-player { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #f3f1e9; color: var(--muted); font-size: 13px; }
-  .online-result-player[data-you="true"] { color: #2f5135; font-weight: 750; }
-  .online-result-count { color: var(--ink); font-variant-numeric: tabular-nums; }
   .replay-controls {
     position: absolute;
     right: 12px;
@@ -304,10 +298,6 @@
         <div class="end-card">
           <h2 id="end-title" tabindex="-1">Tower down!</h2>
           <p id="end-detail"></p>
-          <div class="online-result" id="online-result" hidden>
-            <p class="online-result-summary" id="online-result-summary"></p>
-            <ul class="online-result-players" id="online-result-players"></ul>
-          </div>
           <div class="end-actions">
             <button class="secondary" type="button" id="daily-replay" hidden>Watch replay</button>
             <button class="primary" type="button" id="rematch">Play again</button>
@@ -539,7 +529,7 @@ let drawables = [], canvasPointer = null, activePointers = new Map(), pinchSpan 
 let audio, pulling = null, lastCountdown = null;
 let dialogFocus = null, lastDailySave = 0;
 let dailyRecording = null, playback = null, recordingDatabase;
-let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, awaitingTurn: false, turnAdvanceTimer: null, scene: null, previousScene: null, sceneReceivedAt: 0, pendingStateAt: 0 };
+let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, awaitingTurn: false, rematchReady: false, turnAdvanceTimer: null, scene: null, previousScene: null, sceneReceivedAt: 0, pendingStateAt: 0 };
 
 function moveCount(moves) {
   return `${moves} ${moves === 1 ? 'move' : 'moves'}`;
@@ -687,7 +677,7 @@ function renderRoomChat() {
   const banner = byId('turn-banner');
   banner.dataset.yourTurn = String(yourTurn);
   byId('turn-banner-title').textContent = turn ? (yourTurn ? 'Your turn' : `${turn.name}'s turn`) : 'Waiting for turn';
-  byId('turn-banner-detail').textContent = yourTurn ? 'Pull a block below the top three layers.' : 'You can orbit the tower and chat while you wait.';
+  byId('turn-banner-detail').textContent = yourTurn ? 'Pull a block below the top three layers.' : turn ? `Waiting for ${turn.name}'s move.` : 'Waiting for the next turn.';
   const players = byId('room-players');
   players.replaceChildren(...(room.players || []).map(player => {
     const item = document.createElement('li');
@@ -791,6 +781,7 @@ function handleOnlineMessage(message) {
   if (message.type === 'room.joined') {
     online.playerId = message.playerId;
     online.awaitingTurn = false;
+    online.rematchReady = false;
     online.connecting = false;
     applyOnlineRoom(message.room);
     if (message.room?.state) applyOnlineState(message.room.state);
@@ -802,18 +793,27 @@ function handleOnlineMessage(message) {
     applyOnlineState(message.room?.state);
   } else if (message.type === 'room.presence') {
     applyOnlineRoom(message.room);
+  } else if (message.type === 'rematch.update') {
+    applyOnlineRoom(message.room);
+    online.rematchReady = (message.readyPlayerIds || []).includes(online.playerId);
+    if (game.phase === 'end') showEnd(false);
   } else if (message.type === 'state.update' || message.type === 'game.reset' || message.type === 'game.rematch') {
     applyOnlineRoom(message.room);
-    if (message.type === 'game.reset' || message.type === 'game.rematch') online.awaitingTurn = false;
+    if (message.type === 'game.reset' || message.type === 'game.rematch') {
+      online.awaitingTurn = false;
+      online.rematchReady = false;
+    }
     if (message.playerId !== online.playerId || message.type === 'game.reset' || message.type === 'game.rematch') {
       applyOnlineState(message.state);
       if (message.type === 'game.rematch') byId('end-screen').hidden = true;
     }
   } else if (message.type === 'room.error') {
     online.awaitingTurn = false;
+    online.rematchReady = false;
     clearTimeout(online.turnAdvanceTimer);
     byId('game-status').textContent = message.message || 'Online room error.';
     byId('chat-status').textContent = message.message || 'The room could not process that message.';
+    if (game.phase === 'end') showEnd(false);
   } else if (message.type === 'chat.message') {
     if (online.room) {
       online.room.chat = [...(online.room.chat || []), message.message].slice(-50);
@@ -822,7 +822,7 @@ function handleOnlineMessage(message) {
     }
   }
 }
-for (const type of ['room.joined', 'room.presence', 'turn.update', 'state.update', 'game.reset', 'game.rematch', 'room.error', 'chat.message']) {
+for (const type of ['room.joined', 'room.presence', 'turn.update', 'state.update', 'game.reset', 'game.rematch', 'rematch.update', 'room.error', 'chat.message']) {
   multiplayer.addEventListener(type, event => handleOnlineMessage(event.detail));
 }
 for (const type of ['connection.closed', 'connection.error']) {
@@ -2317,33 +2317,17 @@ function fallFrame(time) {
 
 function showEnd(focus) {
   const { mode, moves } = game;
-  const result = byId('online-result');
   const collapsePlayer = mode === 'online'
     ? online.room?.players?.find(player => player.id === (game.lastMovePlayerId || online.room?.turnPlayerId))
     : null;
-  result.hidden = mode !== 'online';
+  const collapseLabel = collapsePlayer?.id === online.playerId ? 'You' : collapsePlayer?.name || 'The active player';
   byId('end-title').textContent = mode === 'daily' ? `Daily result: ${moveCount(moves)}` : mode === 'online' ? (collapsePlayer?.id === online.playerId ? 'You lost' : 'You won!') : 'Tower down!';
   byId('end-detail').textContent = mode === 'daily' ? 'Today’s attempt is complete.' : mode === 'online'
-    ? `${collapsePlayer?.name || 'The active player'} pulled the tower down.`
+    ? `${collapseLabel} toppled the tower.`
     : `${game.tower.length} layers · ${moves} successful ${moves === 1 ? 'move' : 'moves'}.`;
-  if (mode === 'online') {
-    const players = byId('online-result-players');
-    byId('online-result-summary').textContent = 'Moves completed by each player';
-    players.replaceChildren(...(online.room?.players || []).map(player => {
-      const item = document.createElement('li');
-      item.className = 'online-result-player';
-      item.dataset.you = String(player.id === online.playerId);
-      const name = document.createElement('span');
-      name.textContent = player.id === online.playerId ? `${player.name} (you)` : player.name;
-      const count = document.createElement('span');
-      count.className = 'online-result-count';
-      count.textContent = `${game.moveCounts?.[player.id] || 0} ${game.moveCounts?.[player.id] === 1 ? 'move' : 'moves'}`;
-      item.append(name, count);
-      return item;
-    }));
-  }
   byId('end-screen').classList.toggle('daily-result', mode === 'daily');
-  byId('rematch').textContent = mode === 'daily' ? 'Play Solo Endless' : 'Play again';
+  byId('rematch').textContent = mode === 'daily' ? 'Play Solo Endless' : online.rematchReady ? 'Waiting for players' : 'Play again';
+  byId('rematch').disabled = mode === 'online' && online.rematchReady;
   const replay = byId('daily-replay');
   replay.hidden = true;
   if (mode === 'daily') {
@@ -2830,10 +2814,21 @@ function rematchOnline() {
     byId('game-status').textContent = 'Waiting for a live room connection.';
     return;
   }
-  start('online', online.room?.players?.length || 1);
-  online.awaitingTurn = false;
-  const state = onlineSnapshot();
-  if (!state || !sendOnline('game.rematch', { state })) return;
+  const nextTower = resetTower();
+  const nextState = {
+    ...copyGameState(game), mode: 'online', players: online.room?.players?.length || 1, date: day(), tower: nextTower, moves: 0,
+    score: 0, player: 1, moveCounts: {}, lastMovePlayerId: '', phase: 'pull', started: false,
+    held: null, placement: null, carry: null, pullState: null,
+    physics: { joints: [], tension: 0, imbalance: 0, swayX: 0, swayZ: 0, swayVX: 0, swayVZ: 0, falling: [], fallElapsed: 0, dropMotion: null, docking: null },
+    scene: { layers: nextTower.length, loose: false, blocks: towerBlocks(nextTower) }
+  };
+  online.rematchReady = true;
+  showEnd(false);
+  if (!sendOnline('game.rematch', { state: nextState })) {
+    online.rematchReady = false;
+    showEnd(false);
+    return;
+  }
   canvas.focus({ preventScroll: true });
 }
 

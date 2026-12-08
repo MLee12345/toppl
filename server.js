@@ -41,7 +41,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     return value;
   }
   const sessionFrom = (req) => /(?:^|;\s*)topplSession=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
-  const publicRoom = (room) => ({ code: room.code, createdAt: room.createdAt, updatedAt: room.updatedAt, version: room.version, hostId: room.hostId, turnPlayerId: room.turnPlayerId, players: room.players.map(({ sessionKey, ...player }) => player), state: room.state, chat: room.chat.slice(-50) });
+  const publicRoom = (room) => ({ code: room.code, createdAt: room.createdAt, updatedAt: room.updatedAt, version: room.version, hostId: room.hostId, turnPlayerId: room.turnPlayerId, players: room.players.map(({ sessionKey, ...player }) => player), state: room.state, chat: room.chat.slice(-50), rematchPlayerIds: [...(room.rematchPlayerIds || [])] });
   const send = (ws, data) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
   const broadcast = (room, data) => { for (const ws of peers.get(room.code) ?? []) send(ws, data); };
   const touch = (room) => { room.updatedAt = now(); };
@@ -80,7 +80,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
   });
   app.post('/api/rooms', (req, res) => {
     if (rooms.size >= 1000) return res.status(503).json({ message: 'Room limit reached. Try later.' });
-    const room = { code: code(), createdAt: now(), updatedAt: now(), version: 0, hostId: '', turnPlayerId: '', players: [], state: null, canAdvance: false, chat: [] };
+    const room = { code: code(), createdAt: now(), updatedAt: now(), version: 0, hostId: '', turnPlayerId: '', players: [], state: null, canAdvance: false, chat: [], rematchPlayerIds: new Set() };
     if (typeof req.body?.name !== 'string' || !req.body.name.trim()) return res.status(400).json({ message: 'Enter a name before creating a room.' });
     const player = addPlayer(room, req.body.name, session(req, res));
     room.hostId = player.id;
@@ -177,6 +177,16 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
         if (message.type !== 'state.update' && message.type !== 'game.reset' && !rematch) throw new Error('Unknown message type.');
         if (!message.state || typeof message.state !== 'object' || Array.isArray(message.state)) throw new Error('State must be a JSON object.');
         if (message.type === 'state.update' && !ACTIONS.has(message.action)) throw new Error('Invalid action.');
+        if (rematch) {
+          if (room.state?.phase !== 'end') throw new Error('The rematch is not ready yet.');
+          room.rematchPlayerIds.add(player.id);
+          const connectedIds = room.players.filter((candidate) => candidate.connected).map((candidate) => candidate.id);
+          const readyIds = connectedIds.filter((id) => room.rematchPlayerIds.has(id));
+          if (readyIds.length < connectedIds.length) {
+            broadcast(room, { type: 'rematch.update', readyPlayerIds: readyIds, room: publicRoom(room) });
+            return;
+          }
+        }
         // Optional optimistic version prevents stale tabs overwriting newer snapshots.
         if (message.version !== undefined && message.version !== room.version) throw new Error('State is out of date. Reconnect to receive the latest state.');
         room.state = message.state;
@@ -187,6 +197,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
           broadcast(room, { type: 'game.reset', version: room.version, state: room.state, room: publicRoom(room) });
           broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
         } else if (rematch) {
+          room.rematchPlayerIds.clear();
           room.turnPlayerId = player.id;
           broadcast(room, { type: 'game.rematch', version: room.version, playerId: player.id, state: room.state, room: publicRoom(room) });
           broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
