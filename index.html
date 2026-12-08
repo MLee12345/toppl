@@ -677,7 +677,7 @@ function renderRoomChat() {
   const banner = byId('turn-banner');
   banner.dataset.yourTurn = String(yourTurn);
   byId('turn-banner-title').textContent = turn ? (yourTurn ? 'Your turn' : `${turn.name}'s turn`) : 'Waiting for turn';
-  byId('turn-banner-detail').textContent = yourTurn ? 'Pull a block below the top three layers.' : turn ? `Waiting for ${turn.name}'s move.` : 'Waiting for the next turn.';
+  byId('turn-banner-detail').textContent = yourTurn ? 'Pull a block below the top three layers.' : 'Plan your next move.';
   const players = byId('room-players');
   players.replaceChildren(...(room.players || []).map(player => {
     const item = document.createElement('li');
