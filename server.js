@@ -8,6 +8,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ALPHABET = '0123456789';
 const ACTIONS = new Set(['pull', 'place', 'drop', 'reset', 'init', 'update', 'extract', 'dock', 'move', 'fall']);
+const TOUCH_ACTIONS = new Set(['pull', 'extract', 'move']);
 
 export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.now, staticDir = path.join(directory, 'public'), publicOrigin = process.env.PUBLIC_ORIGIN, allowedOrigins = process.env.ALLOWED_ORIGINS || '*' } = {}) {
   const app = express();
@@ -141,8 +142,15 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     player.connected = true;
     player.lastSeenAt = now();
     touch(room);
+    let reassignedTurn = false;
+    if (room.state?.phase !== 'end' && !room.players.some((candidate) => candidate.id === room.turnPlayerId && candidate.connected)) {
+      room.turnPlayerId = player.id;
+      room.canAdvance = false;
+      reassignedTurn = true;
+    }
     send(ws, { type: 'room.joined', playerId: player.id, room: publicRoom(room) });
     broadcast(room, { type: 'room.presence', room: publicRoom(room) });
+    if (reassignedTurn) broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
     ws.on('pong', () => { ws.alive = true; player.lastSeenAt = now(); });
     ws.on('error', () => ws.close());
     ws.on('message', (raw) => {
@@ -179,17 +187,22 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
         if (message.type === 'state.update' && !ACTIONS.has(message.action)) throw new Error('Invalid action.');
         if (rematch) {
           if (room.state?.phase !== 'end') throw new Error('The rematch is not ready yet.');
-          room.rematchPlayerIds.add(player.id);
-          const connectedIds = room.players.filter((candidate) => candidate.connected).map((candidate) => candidate.id);
-          const readyIds = connectedIds.filter((id) => room.rematchPlayerIds.has(id));
-          if (readyIds.length < connectedIds.length) {
-            broadcast(room, { type: 'rematch.update', readyPlayerIds: readyIds, room: publicRoom(room) });
-            return;
-          }
         }
         // Optional optimistic version prevents stale tabs overwriting newer snapshots.
         if (message.version !== undefined && message.version !== room.version) throw new Error('State is out of date. Reconnect to receive the latest state.');
-        room.state = message.state;
+        // Keep the player attribution authoritative for actions that actually
+        // touch or complete a tower move. The client also records this locally
+        // so a collapse during a pull/carry is attributed before placement,
+        // while the server prevents a stale client snapshot from overwriting it.
+        let nextState = message.state;
+        if (message.type === 'state.update' && TOUCH_ACTIONS.has(message.action) && nextState.lastMovePlayerId) {
+          nextState = { ...nextState, lastMovePlayerId: player.id };
+        } else if (message.type === 'state.update' && room.state?.lastMovePlayerId) {
+          // Periodic physics snapshots and the fall animation must not erase
+          // the player who caused the instability.
+          nextState = { ...nextState, lastMovePlayerId: room.state.lastMovePlayerId };
+        }
+        room.state = nextState;
         room.version++;
         room.canAdvance = !reset && !rematch && ['place', 'drop', 'move'].includes(message.action);
         if (reset) {
@@ -208,7 +221,22 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
       sockets.delete(ws);
       player.connected = [...sockets].some((other) => other.playerId === player.id && other.readyState === WebSocket.OPEN);
       player.lastSeenAt = now();
-      if (rooms.has(room.code)) { touch(room); broadcast(room, { type: 'room.presence', room: publicRoom(room) }); }
+      if (rooms.has(room.code)) {
+        touch(room);
+        if (!player.connected && room.turnPlayerId === player.id && room.state?.phase !== 'end') {
+          const index = room.players.findIndex((candidate) => candidate.id === player.id);
+          for (let offset = 1; offset <= room.players.length; offset++) {
+            const next = room.players[(index + offset) % room.players.length];
+            if (next?.connected) {
+              room.turnPlayerId = next.id;
+              room.canAdvance = false;
+              break;
+            }
+          }
+          broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
+        }
+        broadcast(room, { type: 'room.presence', room: publicRoom(room) });
+      }
       if (!sockets.size) peers.delete(room.code);
     });
   });

@@ -610,11 +610,10 @@ function onlineSnapshot() {
   const time = now();
   const blocks = game.phase === 'fall' ? fallFrame(time) : game.phase === 'end' && falling.length ? fallFrame(fallStart + 1450) : collectBlocks(time);
   if (game.phase === 'carry' && held && carry) blocks.push(carriedBlock());
-  if (game.phase === 'place' && held && placement) {
-    const target = placementTarget();
-    if (placementShadowVisible(target)) blocks.push(placementShadowBlock(target));
-    blocks.push(previewBlock());
-  }
+  // The placement shadow is view-dependent, so never send it over the wire.
+  // Each viewer rebuilds it with their own camera in drawFrame(). Sending it
+  // here made another player's camera angle determine the shadow ordering.
+  if (game.phase === 'place' && held && placement) blocks.push(previewBlock());
   snapshot.physics = { joints, tension, imbalance, swayX, swayZ, swayVX, swayVZ, falling,
     fallElapsed: time - fallStart,
     dropMotion: dropMotion ? { ...dropMotion, elapsed: time - dropMotion.start } : null,
@@ -799,7 +798,7 @@ function handleOnlineMessage(message) {
     applyOnlineRoom(message.room);
   } else if (message.type === 'rematch.update') {
     applyOnlineRoom(message.room);
-    online.rematchReady = (message.readyPlayerIds || []).includes(online.playerId);
+    online.rematchReady = false;
     if (game.phase === 'end') showEnd(false);
   } else if (message.type === 'state.update' || message.type === 'game.reset' || message.type === 'game.rematch') {
     applyOnlineRoom(message.room);
@@ -1265,6 +1264,10 @@ function canPull(row, slot) {
   return row >= 0 && row < game.tower.length - LOCKED_LAYERS && Boolean(game.tower[row].slots[slot]);
 }
 
+function markTowerTouch() {
+  if (game.mode === 'online' && online.playerId) game.lastMovePlayerId = online.playerId;
+}
+
 function grab(row, slot) {
   if (!onlineCanControl() || game.phase !== 'pull' || !canPull(row, slot)) return false;
   if (selected?.row === row && selected?.slot === slot) return true;
@@ -1308,6 +1311,7 @@ function pullBlock(delta) {
   const next = clamp(slide + delta / friction, -PULL_DISTANCE, PULL_DISTANCE);
   const advance = next - slide;
   if (!advance) return;
+  markTowerTouch();
   slide = next;
 
   contactsDirty = true;
@@ -1343,6 +1347,7 @@ function nudge() {
 }
 
 function extract() {
+  markTowerTouch();
   const { row, slot } = selected;
   const source = game.tower[row];
   held = source.slots[slot];
@@ -1478,6 +1483,7 @@ function placeBlock() {
 function landBlock(time) {
   if (!dropMotion || dropMotion.impacted || time - dropMotion.start < dropMotion.airtime) return;
   dropMotion.impacted = true;
+  markTowerTouch();
   contactsDirty = true;
   const { to, row } = dropMotion;
   const landed = game.tower[row]?.slots.find(block => block?.id === dropMotion.id);
@@ -1495,7 +1501,7 @@ function finishTurn() {
   if (game.mode === 'online' && online.playerId) {
     game.moveCounts ||= {};
     game.moveCounts[online.playerId] = (game.moveCounts[online.playerId] || 0) + 1;
-    game.lastMovePlayerId = online.playerId;
+    markTowerTouch();
   }
   game.moves++;
   game.score += 11 + Math.max(0, game.tower.length - LAYERS) * 3 + (game.moves - 1) * 2;
@@ -2035,6 +2041,14 @@ function drawFrame(blocks, dt, recordingFrame = null) {
   if (!recordingFrame && game.phase === 'place' && !dropping) {
     const target = placementTarget();
     if (placementShadowVisible(target)) renderBlocks = [...blocks, placementShadowBlock(target)];
+  } else if (recordingFrame && onlineActive() && !onlineCanControl() &&
+      game.phase === 'place' && held && placement) {
+    // Remote scenes contain the moving preview, but the shadow is rebuilt
+    // locally so depth visibility follows this viewer's camera.
+    const target = placementTarget();
+    const sceneBlocks = blocks.filter(block => !block.ghost);
+    renderBlocks = placementShadowVisible(target)
+      ? [...sceneBlocks, placementShadowBlock(target)] : sceneBlocks;
   }
   const order = renderBlocks.map(block => {
     const [x, y, z] = transform(block.pose || IDENTITY, block.x, block.y + BLOCK_HEIGHT / 2, block.z);
@@ -2349,16 +2363,19 @@ function fallFrame(time) {
 function showEnd(focus) {
   const { mode, moves } = game;
   const collapsePlayer = mode === 'online'
-    ? online.room?.players?.find(player => player.id === (game.lastMovePlayerId || online.room?.turnPlayerId))
+    ? online.room?.players?.find(player => player.id === game.lastMovePlayerId)
     : null;
-  const collapseLabel = collapsePlayer?.id === online.playerId ? 'You' : collapsePlayer?.name || 'The active player';
-  byId('end-title').textContent = mode === 'daily' ? `Daily result: ${moveCount(moves)}` : mode === 'online' ? (collapsePlayer?.id === online.playerId ? 'You lost' : 'You won!') : 'Tower down!';
+  const collapseIsYou = Boolean(collapsePlayer && collapsePlayer.id === online.playerId);
+  const collapseLabel = collapseIsYou ? 'You' : collapsePlayer?.name || 'The player who last touched the tower';
+  byId('end-title').textContent = mode === 'daily' ? `Daily result: ${moveCount(moves)}` : mode === 'online'
+    ? collapsePlayer ? (collapseIsYou ? 'You lost' : 'You won!') : 'Tower down!'
+    : 'Tower down!';
   byId('end-detail').textContent = mode === 'daily' ? 'Today’s attempt is complete.' : mode === 'online'
     ? `${collapseLabel} toppled the tower.`
     : `${game.tower.length} layers · ${moves} successful ${moves === 1 ? 'move' : 'moves'}.`;
   byId('end-screen').classList.toggle('daily-result', mode === 'daily');
-  byId('rematch').textContent = mode === 'daily' ? 'Play Solo Endless' : online.rematchReady ? 'Waiting for players' : 'Play again';
-  byId('rematch').disabled = mode === 'online' && online.rematchReady;
+  byId('rematch').textContent = mode === 'daily' ? 'Play Solo Endless' : 'Play again';
+  byId('rematch').disabled = false;
   const replay = byId('daily-replay');
   replay.hidden = true;
   if (mode === 'daily') {
@@ -2853,10 +2870,11 @@ function rematchOnline() {
     physics: { joints: [], tension: 0, imbalance: 0, swayX: 0, swayZ: 0, swayVX: 0, swayVZ: 0, falling: [], fallElapsed: 0, dropMotion: null, docking: null },
     scene: { layers: nextTower.length, loose: false, blocks: towerBlocks(nextTower) }
   };
-  online.rematchReady = true;
-  showEnd(false);
+  online.rematchReady = false;
+  // The player who clicks starts immediately. Existing players receive the
+  // new room state, and later joiners receive it when they enter the room.
+  byId('end-screen').hidden = true;
   if (!sendOnline('game.rematch', { state: nextState })) {
-    online.rematchReady = false;
     showEnd(false);
     return;
   }
