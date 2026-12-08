@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f6f5f0">
 <meta name="description" content="Play Toppl, a wooden tower stacking game.">
-<title>Toppl — Play the Tower</title>
+<title>Play Toppl</title>
 <style>
   :root {
     color-scheme: light;
@@ -114,7 +114,7 @@
     bottom: 12px;
     left: 12px;
     display: grid;
-    grid-template-columns: 36px minmax(0, 1fr) auto auto;
+    grid-template-columns: 36px minmax(0, 1fr) auto auto auto;
     align-items: center;
     gap: 8px;
     padding: 8px;
@@ -133,6 +133,7 @@
     font-variant-numeric: tabular-nums;
     text-align: right;
   }
+  .replay-speed { min-width: 44px; padding: 0 8px; }
   dialog { width: min(415px, calc(100% - 28px)); border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); padding: 16px; }
   dialog::backdrop { background: #25252065; }
   .online-screen { background: transparent; }
@@ -234,7 +235,7 @@
     .mode { font-size: 12px; }
     .arena { flex: 1; }
     .stage-top { inset: 7px 7px auto; }
-    .replay-controls { grid-template-columns: 34px minmax(0, 1fr) auto; }
+    .replay-controls { grid-template-columns: 34px minmax(0, 1fr) auto auto; }
     .replay-controls .text-button { grid-column: 1 / -1; justify-self: end; }
     .room-rail { top: auto; right: 12px; bottom: calc(min(52svh, 390px) + 12px); left: 12px; display: flex; align-items: center; gap: 18px; width: auto; height: 76px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
     .room-rail h3 { margin: 0 0 5px; }
@@ -291,6 +292,7 @@
         <button class="icon-button" type="button" id="replay-toggle" aria-label="Pause replay" title="Pause replay"><canvas class="icon" data-icon="pause" aria-hidden="true"></canvas></button>
         <input id="replay-scrubber" type="range" min="0" max="0" step="1" value="0" aria-label="Replay timeline">
         <span class="replay-time" id="replay-time">0:00</span>
+        <button class="text-button replay-speed" type="button" id="replay-speed" aria-label="Replay speed: 1x" title="Replay speed">1×</button>
         <button class="text-button" type="button" id="replay-exit">Back to result</button>
       </div>
       <div class="end-screen" id="end-screen" hidden>
@@ -425,13 +427,13 @@ function paintIcon(icon) {
 document.querySelectorAll('canvas[data-icon]').forEach(paintIcon);
 
 const storeKey = 'toppl-progress-v1';
-// Use the page's own origin by default. A hosted backend is opt-in via the
-// `backend` query parameter or TOPPL_BACKEND_URL; never point players at a
-// stale hard-coded deployment. Clear the legacy Render URL from older saves.
-const legacyBackend = 'https://toppl-server.onrender.com';
-const defaultBackend = location.protocol === 'file:' ? 'http://127.0.0.1:8787' : '';
-const configuredBackend = (new URLSearchParams(location.search).get('backend') || window.TOPPL_BACKEND_URL || defaultBackend).replace(/\/$/, '');
-const requestedBackend = configuredBackend === legacyBackend ? '' : configuredBackend;
+// Use the shared public Node backend for hosted pages. Local file pages keep
+// their documented loopback fallback; deployments can override this with the
+// `backend` query parameter or TOPPL_BACKEND_URL.
+const publicBackend = 'https://toppl-server.onrender.com';
+const isLocalServer = ['localhost', '127.0.0.1', '::1'].includes(location.hostname);
+const defaultBackend = location.protocol === 'file:' ? 'http://127.0.0.1:8787' : isLocalServer ? '' : publicBackend;
+const requestedBackend = (new URLSearchParams(location.search).get('backend') || window.TOPPL_BACKEND_URL || defaultBackend).replace(/\/$/, '');
 let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5, onlineName: '', onlinePlayerId: '', onlineRoomCode: '', onlineBackend: '' };
 try {
   const saved = JSON.parse(localStorage.getItem(storeKey));
@@ -439,17 +441,12 @@ try {
 } catch {
   // Play still works when browser storage is unavailable.
 }
-const savedBackend = progress.onlineBackend === legacyBackend ? '' : progress.onlineBackend;
-const backendOrigin = (requestedBackend || savedBackend || '').replace(/\/$/, '');
+const savedBackend = progress.onlineBackend && progress.onlineBackend !== location.origin ? progress.onlineBackend : '';
+const backendOrigin = (requestedBackend || savedBackend || defaultBackend).replace(/\/$/, '');
 const multiplayer = new window.TopplMultiplayer({ backendUrl: backendOrigin });
 function persist() {
   try { localStorage.setItem(storeKey, JSON.stringify(progress)); } catch {}
 }
-if (progress.onlineBackend === legacyBackend) {
-  progress.onlineBackend = '';
-  persist();
-}
-
 let appliedSplit = .5, splitDrag = null;
 
 function applySplit(requested) {
@@ -2137,6 +2134,18 @@ function updateReplayControls() {
   const icon = toggle.querySelector('canvas');
   icon.dataset.icon = playback.paused ? 'play' : 'pause';
   paintIcon(icon);
+  const speed = byId('replay-speed');
+  speed.textContent = `${playback.speed}×`;
+  speed.setAttribute('aria-label', `Replay speed: ${playback.speed}x`);
+}
+
+function setReplaySpeed(speed) {
+  if (!playback) return;
+  const current = now();
+  if (!playback.paused) playback.elapsed = clamp((current - playback.start) * playback.speed, 0, playback.duration);
+  playback.speed = speed;
+  playback.start = current - playback.elapsed / playback.speed;
+  updateReplayControls();
 }
 
 function setReplayElapsed(elapsed, pause = true) {
@@ -2154,7 +2163,7 @@ function viewDailyReplay() {
   if (recording.frames.length < 2) return;
   let elapsed = 0;
   const timeline = recording.frames.map(frame => ({ frame, time: elapsed += frame.delay }));
-  playback = { timeline, duration: replayDuration(timeline), start: now(), elapsed: 0, index: 0, paused: false, seeking: false };
+  playback = { timeline, duration: replayDuration(timeline), start: now(), elapsed: 0, index: 0, paused: false, seeking: false, speed: 1 };
   autoView = true;
   visibleHeight = targetVisibleHeight(timeline[0].frame.layers);
   setOptimalView(timeline[0].frame.layers, true);
@@ -2175,7 +2184,7 @@ function exitDailyReplay() {
 function drawDailyReplay(time, dt) {
   const { timeline } = playback;
   if (!playback.paused && !playback.seeking) {
-    playback.elapsed = clamp(time - playback.start, 0, playback.duration);
+    playback.elapsed = clamp((time - playback.start) * playback.speed, 0, playback.duration);
     if (playback.elapsed >= playback.duration) playback.paused = true;
   }
   const elapsed = playback.elapsed;
@@ -2676,7 +2685,7 @@ function showOnlinePanel() {
   const joinPanel = byId('join-room-panel');
   const defaultCode = progress.onlineRoomCode || '';
   nameField.value = '';
-  serverField.value = multiplayer.backendUrl || location.origin;
+  serverField.value = multiplayer.backendUrl || defaultBackend;
   codeField.value = '';
   error.hidden = true;
   choice.hidden = false;
@@ -2859,6 +2868,10 @@ byId('replay-toggle').addEventListener('click', () => {
     playback.paused = true;
   }
   updateReplayControls();
+});
+byId('replay-speed').addEventListener('click', () => {
+  if (!playback) return;
+  setReplaySpeed(playback.speed === 1 ? 2 : playback.speed === 2 ? 4 : 1);
 });
 byId('replay-scrubber').addEventListener('pointerdown', () => {
   if (!playback) return;

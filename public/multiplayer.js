@@ -29,9 +29,9 @@ window.TopplMultiplayer = class TopplMultiplayer extends EventTarget {
     const server = this.backendUrl || location.origin;
     let response;
     try { response = await fetch(this.endpoint(url), { method: 'POST', credentials: 'omit', headers, body: JSON.stringify(body) }); }
-    catch { throw new Error(`Could not reach the game server at ${server}. Check that it is running and use HTTPS on an HTTPS game page.`); }
+    catch { throw new Error(`Could not reach the multiplayer server at ${server}. Check that the shared multiplayer service is running.`); }
     let result;
-    try { result = await response.json(); } catch { throw new Error(`No Toppl server answered at ${server}. Enter the public server address on every computer; localhost only works on the computer running the server.`); }
+    try { result = await response.json(); } catch { throw new Error(`No Toppl server answered at ${server}. Check that the shared multiplayer service is running.`); }
     if (!response.ok) throw new Error(result.message || 'Unable to connect to room.');
     if (!result.room || !result.playerId || !result.sessionToken) throw new Error('This server is not running a compatible version of Toppl multiplayer.');
     this.disconnect();
