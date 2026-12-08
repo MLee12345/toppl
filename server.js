@@ -160,8 +160,9 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
           broadcast(room, { type: 'chat.message', message: chatMessage });
           return;
         }
+        const rematch = message.type === 'game.rematch';
         const reset = message.type === 'game.reset' || message.action === 'reset';
-        if (reset ? player.id !== room.hostId : player.id !== room.turnPlayerId) throw new Error(reset ? 'Only the room host can restart.' : 'It is not your turn.');
+        if (!rematch && (reset ? player.id !== room.hostId : player.id !== room.turnPlayerId)) throw new Error(reset ? 'Only the room host can restart.' : 'It is not your turn.');
         if (message.type === 'turn.advance') {
           if (!room.canAdvance) throw new Error('Complete a place or drop before advancing the turn.');
           const index = room.players.findIndex((p) => p.id === player.id);
@@ -173,17 +174,21 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
           broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
           return;
         }
-        if (message.type !== 'state.update' && message.type !== 'game.reset') throw new Error('Unknown message type.');
+        if (message.type !== 'state.update' && message.type !== 'game.reset' && !rematch) throw new Error('Unknown message type.');
         if (!message.state || typeof message.state !== 'object' || Array.isArray(message.state)) throw new Error('State must be a JSON object.');
         if (message.type === 'state.update' && !ACTIONS.has(message.action)) throw new Error('Invalid action.');
         // Optional optimistic version prevents stale tabs overwriting newer snapshots.
         if (message.version !== undefined && message.version !== room.version) throw new Error('State is out of date. Reconnect to receive the latest state.');
         room.state = message.state;
         room.version++;
-        room.canAdvance = !reset && ['place', 'drop', 'move'].includes(message.action);
+        room.canAdvance = !reset && !rematch && ['place', 'drop', 'move'].includes(message.action);
         if (reset) {
           room.turnPlayerId = room.hostId;
           broadcast(room, { type: 'game.reset', version: room.version, state: room.state, room: publicRoom(room) });
+          broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
+        } else if (rematch) {
+          room.turnPlayerId = player.id;
+          broadcast(room, { type: 'game.rematch', version: room.version, playerId: player.id, state: room.state, room: publicRoom(room) });
           broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
         } else broadcast(room, { type: 'state.update', version: room.version, playerId: player.id, action: message.action, state: room.state });
       } catch (error) { send(ws, { type: 'room.error', message: error instanceof Error ? error.message : 'Invalid message.' }); }

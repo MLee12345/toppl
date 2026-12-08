@@ -104,7 +104,8 @@ window.TopplMultiplayer = class TopplMultiplayer extends EventTarget {
   send(message) {
     const mayReset = message.type === 'game.reset' && this.room?.hostId === this.playerId && this.socket?.readyState === WebSocket.OPEN;
     const mayChat = message.type === 'chat.message' && this.socket?.readyState === WebSocket.OPEN && this.room;
-    if (!this.canInteract && !mayReset && !mayChat) throw new Error('Wait for your turn and a live connection.');
+    const mayRematch = message.type === 'game.rematch' && this.socket?.readyState === WebSocket.OPEN && this.room;
+    if (!this.canInteract && !mayReset && !mayChat && !mayRematch) throw new Error('Wait for your turn and a live connection.');
     this.socket.send(JSON.stringify(message));
   }
   update(state, action) { this.send({ type: 'state.update', state, action }); }
