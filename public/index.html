@@ -320,7 +320,7 @@
             </div>
             <div class="join-room-panel" id="join-room-panel" data-open="false" aria-hidden="true">
               <label class="online-field">Room code
-                <input id="online-code" aria-label="Room code" type="text" inputmode="numeric" maxlength="4" value="" placeholder="1234" autocomplete="off">
+                <input id="online-code" aria-label="Room code" type="text" maxlength="6" value="" placeholder="123456" autocomplete="off">
               </label>
               <div class="join-actions">
                 <button class="secondary" type="button" id="join-back">Back</button>
@@ -542,7 +542,7 @@ function copyGameState(source = game) {
 }
 
 function cleanRoomCode(code) {
-  return String(code || '').replace(/[^0-9]/g, '').slice(0, 4);
+  return String(code || '').replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6);
 }
 
 function normalizeOnlineServer(value) {
