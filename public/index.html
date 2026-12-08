@@ -30,6 +30,13 @@
   [hidden] { display: none !important; }
   .icon { display: inline-block; flex: none; width: 17px; height: 17px; vertical-align: middle; }
   .game-layout { min-height: 100svh; }
+  .game-ended .stage { isolation: auto; }
+  .game-ended .topbar { position: relative; z-index: 6; }
+  .game-ended #end-screen { position: fixed; z-index: 5; inset: 0; }
+  .game-ended #tower,
+  .game-ended .view-actions,
+  .game-ended .room-rail,
+  .game-ended .chat-panel { pointer-events: none; }
   .game-layout.chat-open .arena { margin-right: 0; }
   .game-controls, .splitter { display: none; }
   .topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: clamp(12px, 2vw, 28px); padding: clamp(12px, 2svh, 20px) clamp(14px, 3vw, 36px); border-bottom: 1px solid var(--line); }
@@ -108,7 +115,6 @@
   .end-card h2, .dialog-head h2 { font-size: 27px; letter-spacing: -.035em; }
   .end-card p { margin: 10px 0 20px; font-size: 15px; line-height: 1.5; color: var(--muted); }
   .online-result { margin: 0 0 18px; }
-  .online-result-summary { margin: 0 0 9px; color: var(--muted); font-size: 13px; }
   .online-result-players { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; text-align: left; }
   .online-result-player { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #f3f1e9; color: var(--muted); font-size: 13px; }
   .online-result-player[data-you="true"] { color: #2f5135; font-weight: 750; }
@@ -305,7 +311,6 @@
           <h2 id="end-title" tabindex="-1">Tower down!</h2>
           <p id="end-detail"></p>
           <div class="online-result" id="online-result" hidden>
-            <p class="online-result-summary" id="online-result-summary"></p>
             <ul class="online-result-players" id="online-result-players"></ul>
           </div>
           <div class="end-actions">
@@ -1237,6 +1242,7 @@ function syncUI() {
   byId('restart').disabled = restartDisabled;
   byId('restart').title = mode === 'daily' && game.started ? 'Daily Tower allows one attempt' : mode === 'online' && !onlineIsHost() ? 'Only the room host can restart' : 'Restart game';
   byId('end-screen').hidden = true;
+  layout.classList.remove('game-ended');
   byId('replay-controls').hidden = true;
   document.querySelector('.view-actions').hidden = mode === 'daily' && phase === 'end';
   canvas.style.cursor = '';
@@ -2372,6 +2378,7 @@ function fallFrame(time) {
 
 function showEnd(focus) {
   const { mode, moves } = game;
+  layout.classList.add('game-ended');
   const result = byId('online-result');
   const collapsePlayer = mode === 'online'
     ? online.room?.players?.find(player => player.id === game.lastMovePlayerId)
@@ -2387,7 +2394,6 @@ function showEnd(focus) {
   result.hidden = mode !== 'online';
   if (mode === 'online') {
     const players = byId('online-result-players');
-    byId('online-result-summary').textContent = 'Moves completed by each player';
     players.replaceChildren(...(online.room?.players || []).map(player => {
       const item = document.createElement('li');
       item.className = 'online-result-player';
@@ -2791,6 +2797,7 @@ function hideOnlinePanel() {
 function showOnlinePanel() {
   if (byId('dialog').open) byId('dialog').close();
   byId('end-screen').hidden = true;
+  layout.classList.remove('game-ended');
   byId('replay-controls').hidden = true;
   const screen = byId('online-screen');
   const nameField = byId('online-name');
@@ -2903,6 +2910,7 @@ function rematchOnline() {
   // The player who clicks starts immediately. Existing players receive the
   // new room state, and later joiners receive it when they enter the room.
   byId('end-screen').hidden = true;
+  layout.classList.remove('game-ended');
   if (!sendOnline('game.rematch', { state: nextState })) {
     showEnd(false);
     return;
