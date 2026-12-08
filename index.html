@@ -610,7 +610,11 @@ function onlineSnapshot() {
   const time = now();
   const blocks = game.phase === 'fall' ? fallFrame(time) : game.phase === 'end' && falling.length ? fallFrame(fallStart + 1450) : collectBlocks(time);
   if (game.phase === 'carry' && held && carry) blocks.push(carriedBlock());
-  if (game.phase === 'place' && held && placement) blocks.push(placementShadowBlock(placementTarget()), previewBlock());
+  if (game.phase === 'place' && held && placement) {
+    const target = placementTarget();
+    if (placementShadowVisible(target)) blocks.push(placementShadowBlock(target));
+    blocks.push(previewBlock());
+  }
   snapshot.physics = { joints, tension, imbalance, swayX, swayZ, swayVX, swayVZ, falling,
     fallElapsed: time - fallStart,
     dropMotion: dropMotion ? { ...dropMotion, elapsed: time - dropMotion.start } : null,
@@ -1409,7 +1413,10 @@ function dragPlacement(dx, dy) {
 }
 
 function heldCenter(target) {
-  return centerOf(target, placement.across + 1, placement.along);
+  // Keep the carried preview on the same snapped slot and alignment that
+  // placementTarget() will commit. Using the raw drag values here made the
+  // preview drift between slots and then jump when it was dropped.
+  return centerOf(target, target.slot, target.shift);
 }
 
 function carriedBlock() {
@@ -1703,18 +1710,25 @@ function drawStage(hasBlocks) {
   ctx.fillRect(0, 0, width, height);
   if (!hasBlocks) return;
 
-  // A soft contact shadow anchors the stack to the tabletop.
-  const [x, y] = project(.48, 0, .38);
-  const radius = 3.8 * scale;
-  const shadow = ctx.createRadialGradient(0, 0, scale * .55, 0, 0, radius);
+  // A soft contact shadow anchors the stack to the tabletop. Keep its anchor
+  // in world space so it follows the tower when the view is panned or the
+  // base is offset; the old fixed offset made it detach from the stack at
+  // some angles.
+  const base = game?.tower?.[0];
+  const baseCenter = base ? centerOf(base, 1, 0) : { x: 0, z: 0 };
+  const [x, y, z] = transform(poses[0] || IDENTITY, baseCenter.x, 0, baseCenter.z);
+  const [screenX, screenY] = project(x, y, z);
+  const radius = Math.max(90, 2.65 * scale);
+  const shadow = ctx.createRadialGradient(0, 0, scale * .24, 0, 0, radius);
   shadow.addColorStop(0, '#3d392840');
   shadow.addColorStop(.52, '#55544424');
   shadow.addColorStop(1, '#55544400');
   ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(1, .23 + pitch * .25);
+  ctx.translate(screenX, screenY + scale * .10);
   ctx.fillStyle = shadow;
-  ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, radius, radius * (.25 + pitch * .16), 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -1980,6 +1994,22 @@ function placementShadowBlock(target) {
   };
 }
 
+function placementShadowVisible(target) {
+  if (target.newRow) return true;
+  const row = game.tower[target.row];
+  const center = centerOf(target, target.slot, target.shift);
+  const targetDepth = center.x * Math.sin(rotation) + center.z * Math.cos(rotation);
+  // A ghost is only a landing guide. If another block is in front of the
+  // landing slot, letting the ghost paint after that block creates a dark
+  // sliver across its top face.
+  return !row.slots.some((block, slot) => {
+    if (!block || slot === target.slot) return false;
+    const other = centerOf(row, slot, block.shift || 0);
+    const otherDepth = other.x * Math.sin(rotation) + other.z * Math.cos(rotation);
+    return otherDepth > targetDepth + WIDTH * .28;
+  });
+}
+
 function drawFrame(blocks, dt, recordingFrame = null) {
   if (!width || !height) return;
   ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
@@ -2003,7 +2033,8 @@ function drawFrame(blocks, dt, recordingFrame = null) {
   // block. Do not also draw its placement ghost and carry preview on top of
   // it; those are only useful before the drop begins.
   if (!recordingFrame && game.phase === 'place' && !dropping) {
-    renderBlocks = [...blocks, placementShadowBlock(placementTarget())];
+    const target = placementTarget();
+    if (placementShadowVisible(target)) renderBlocks = [...blocks, placementShadowBlock(target)];
   }
   const order = renderBlocks.map(block => {
     const [x, y, z] = transform(block.pose || IDENTITY, block.x, block.y + BLOCK_HEIGHT / 2, block.z);
