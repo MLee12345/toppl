@@ -165,12 +165,11 @@
   .room-rail h3 { margin: 0 0 8px; }
   .room-players { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
   .room-player { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 8px; border: 1px solid #e1ded3; border-radius: 8px; background: #f3f1e9; color: var(--muted); font-size: 12px; font-weight: 650; }
-  .room-player[data-active="true"] { color: #2f5135; }
-  .turn-marker { width: 14px; color: #aaa69a; font-size: 11px; text-align: center; }
-  .room-player[data-active="true"] .turn-marker { color: #3f7249; }
+  .room-player[data-active="true"] { color: var(--muted); }
+  .turn-marker { display: none; }
   .room-player-name { min-width: 0; white-space: nowrap; }
   .room-player-you { color: var(--muted); font-size: 10px; font-weight: 500; }
-  .chat-panel { position: fixed; z-index: 4; top: 88px; right: 12px; bottom: 12px; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; width: min(320px, 31vw); min-width: 252px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #f8f7f1f5; box-shadow: -12px 0 34px #2d2a2114; backdrop-filter: blur(9px); overflow: hidden; }
+  .chat-panel { position: fixed; z-index: 4; top: 88px; right: 12px; bottom: 12px; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; width: min(320px, 31vw); min-width: 252px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #f8f7f1f5; box-shadow: -12px 0 34px #2d2a2114; backdrop-filter: blur(9px); overflow: hidden; }
   .chat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); }
   .chat-head h2 { font-size: 16px; letter-spacing: -.02em; }
   .turn-banner { margin: 12px; padding: 12px; border: 1px solid #d6d2c5; border-radius: 7px; background: #efede4; }
@@ -179,6 +178,7 @@
   .turn-banner small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; line-height: 1.35; }
   .chat-messages { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; margin: 0; padding: 12px; list-style: none; }
   .chat-empty { margin: auto 10px; color: var(--muted); font-size: 12px; line-height: 1.45; text-align: center; }
+  .chat-status { min-height: 15px; margin: 0; padding: 0 12px; color: #a53c31; font-size: 11px; line-height: 1.35; }
   .chat-message { align-self: flex-start; max-width: 92%; padding: 7px 9px; border-radius: 8px 8px 8px 2px; background: #ebe8df; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
   .chat-message[data-self="true"] { align-self: flex-end; border-radius: 8px 8px 2px 8px; background: #dce8da; }
   .chat-message strong { display: block; margin-bottom: 2px; color: var(--muted); font-size: 10px; }
@@ -347,6 +347,7 @@
     <div class="chat-head"><h2>Chat</h2></div>
     <div class="turn-banner" id="turn-banner"><strong id="turn-banner-title">Waiting for room</strong><small id="turn-banner-detail">Join to see turns and room chat.</small></div>
     <ol class="chat-messages" id="chat-messages" aria-live="polite"><li class="chat-empty" id="chat-empty">Send a message to your room while you wait for the next move.</li></ol>
+    <p class="chat-status" id="chat-status" role="status" aria-live="polite"></p>
     <form class="chat-form" id="chat-form"><input id="chat-input" type="text" maxlength="240" autocomplete="off" placeholder="Say something…" aria-label="Chat message"><button type="submit">Send</button></form>
   </aside>
 </div>
@@ -529,7 +530,7 @@ let drawables = [], canvasPointer = null, activePointers = new Map(), pinchSpan 
 let audio, pulling = null, lastCountdown = null;
 let dialogFocus = null, lastDailySave = 0;
 let dailyRecording = null, playback = null, recordingDatabase;
-let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, awaitingTurn: false, scene: null, previousScene: null, sceneReceivedAt: 0, pendingStateAt: 0 };
+let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, awaitingTurn: false, turnAdvanceTimer: null, scene: null, previousScene: null, sceneReceivedAt: 0, pendingStateAt: 0 };
 
 function moveCount(moves) {
   return `${moves} ${moves === 1 ? 'move' : 'moves'}`;
@@ -632,7 +633,11 @@ function pushOnlineState(action = 'update', options = {}) {
   if (options.reset) { sendOnline('game.reset', { state }); return; }
   if (sendOnline('state.update', { state, action }) && options.advance) {
     online.awaitingTurn = true;
+    clearTimeout(online.turnAdvanceTimer);
     sendOnline('turn.advance');
+    online.turnAdvanceTimer = setTimeout(() => {
+      if (online.awaitingTurn && onlineConnected() && online.room?.turnPlayerId === online.playerId) sendOnline('turn.advance');
+    }, 320);
   }
 }
 
@@ -651,6 +656,7 @@ function leaveOnline() {
   online.scene = null;
   online.previousScene = null;
   online.awaitingTurn = false;
+  clearTimeout(online.turnAdvanceTimer);
   online.connecting = false;
   layout.classList.remove('chat-open');
   byId('room-rail').hidden = true;
@@ -671,23 +677,20 @@ function renderRoomChat() {
   const yourTurn = Boolean(turn && turn.id === online.playerId);
   const banner = byId('turn-banner');
   banner.dataset.yourTurn = String(yourTurn);
-  byId('turn-banner-title').textContent = turn ? (yourTurn ? 'Your turn' : `${turn.name} is moving`) : 'Waiting for turn';
+  byId('turn-banner-title').textContent = turn ? (yourTurn ? 'Your turn' : `${turn.name}'s turn`) : 'Waiting for turn';
   byId('turn-banner-detail').textContent = yourTurn ? 'Pull a block below the top three layers.' : 'You can orbit the tower and chat while you wait.';
   const players = byId('room-players');
   players.replaceChildren(...(room.players || []).map(player => {
     const item = document.createElement('li');
     item.className = 'room-player';
     item.dataset.active = String(player.id === room.turnPlayerId);
-    const marker = document.createElement('span');
-    marker.className = 'turn-marker';
-    marker.textContent = player.id === room.turnPlayerId ? '▶' : '•';
     const name = document.createElement('span');
     name.className = 'room-player-name';
     name.textContent = player.name;
     const you = document.createElement('span');
     you.className = 'room-player-you';
     you.textContent = player.id === online.playerId ? 'you' : '';
-    item.append(marker, name, you);
+    item.append(name, you);
     return item;
   }));
   const list = byId('chat-messages');
@@ -728,6 +731,7 @@ function applyOnlineRoom(room) {
 function applyOnlineState(state) {
   if (!state?.tower || !onlineActive()) return;
   online.applyingRemote = true;
+  try {
   const restored = copyGameState(state);
   restored.mode = 'online';
   // Restore gameplay and physics, never the receiving player's camera.
@@ -759,7 +763,11 @@ function applyOnlineState(state) {
     online.sceneReceivedAt = now();
   }
   online.scene = restored.scene;
-  online.applyingRemote = false;
+  } catch {
+    byId('game-status').textContent = 'Room update skipped; continuing with the latest tower.';
+  } finally {
+    online.applyingRemote = false;
+  }
   syncUI();
   if (game.phase === 'end') showEnd(false);
 }
@@ -776,6 +784,7 @@ function handleOnlineMessage(message) {
     else if (message.room?.hostId === online.playerId) pushOnlineState('init');
   } else if (message.type === 'turn.update') {
     online.awaitingTurn = false;
+    clearTimeout(online.turnAdvanceTimer);
     applyOnlineRoom(message.room);
     applyOnlineState(message.room?.state);
   } else if (message.type === 'room.presence') {
@@ -785,10 +794,14 @@ function handleOnlineMessage(message) {
     if (message.type === 'game.reset') online.awaitingTurn = false;
     if (message.playerId !== online.playerId || message.type === 'game.reset') applyOnlineState(message.state);
   } else if (message.type === 'room.error') {
+    online.awaitingTurn = false;
+    clearTimeout(online.turnAdvanceTimer);
     byId('game-status').textContent = message.message || 'Online room error.';
+    byId('chat-status').textContent = message.message || 'The room could not process that message.';
   } else if (message.type === 'chat.message') {
     if (online.room) {
       online.room.chat = [...(online.room.chat || []), message.message].slice(-50);
+      byId('chat-status').textContent = '';
       renderRoomChat();
     }
   }
@@ -800,7 +813,7 @@ for (const type of ['connection.closed', 'connection.error']) {
   multiplayer.addEventListener(type, event => {
     online.socket = multiplayer.socket;
     online.connecting = true;
-    if (onlineActive()) { syncUI(); byId('game-status').textContent = event.detail.message; }
+    if (onlineActive()) { syncUI(); byId('game-status').textContent = event.detail.message; byId('chat-status').textContent = 'Chat is reconnecting…'; }
   });
 }
 
@@ -857,7 +870,7 @@ function randomFor(seed) {
 // 120 x 120 gives the name roller more than fourteen thousand combinations
 // without sending a dictionary over the network or needing an account.
 const nameAdjectives = 'Amber Ancient Arctic Astonishing Autumn Azure Balanced Bashful Bright Breezy Bronze Calm Careful Celestial Cheerful Clever Cloudy Coastal Cosmic Cozy Crimson Curious Daring Dawn Desert Dizzy Dreamy Dusty Electric Emerald Fair Fearless Fern Fierce Fluffy Frosty Galactic Gentle Golden Graceful Green Hasty Hazel Hidden Honey Icy Indigo Jolly Jovial Keen Kind Lively Lucky Lunar Magic Marble Merry Misty Mossy Mystic Nimble Noble Noisy Northern Odd Olive Onyx Orange Orchid Pacific Patient Peachy Peppery Plucky Polished Prismatic Proud Purple Quick Quiet Radiant Rainy Rapid Rare Rebel Red Regal Reliable Retro Rising Rocky Rosy Royal Ruby Rusty Saffron Salty Scarlet Secret Shady Shimmering Silky Silver Sleepy Smiling Sneaky Solar Sonic Sparkling Spirited Spry Steady Stellar Stormy Sunny Swift Teal Tender Thunderous Tiny Toasty Topaz Tranquil Tropical Twilight Velvet Verdant Vibrant Violet Warm Wandering Wild Windy Wise Witty Wooden Zealous Zesty'.split(' ');
-const nameNouns = 'Acorn Albatross Alpaca Anchor Angel Antelope Apple Armadillo Arrow Aspen Astronaut Badger Bandit Banyan Bard Basil Beaver Beetle Birch Blossom Bluebird Bonfire Bongo Bookworm Bison Bramble Breeze Brook Buffalo Cactus Cardinal Caribou Castle Cedar Cheetah Cherry Comet Compass Condor Cookie Copper Coral Coyote Cricket Cypress Dandelion Dolphin Dragon Driftwood Eagle Echo Elk Falcon Fern Firefly Finch Fjord Fox Galaxy Gecko Ghost Giraffe Glacier Glider Goblin Goose Granite Griffin Grove Hamster Harbor Hawk Hazel Hedgehog Heron Honeybee Horizon Hummingbird Jackal Jaguar Juniper Kestrel Kiwi Koala Lantern Lark Lava Lemur Lightning Lion Lotus Lynx Maple Marmot Meadow Merlin Meteor Mink Moonbeam Moose Moth Mountain Narwhal Nimbus Nova Oak Octopus Olive Onyx Orca Otter Owl Panda Panther Pebble Penguin Phoenix Pine Pixel Planet Plover Poppy Prairie Prism Puffin Quail Quartz Raven Redwood Robin Rocket Rook Sable Sailor Salmon Saturn Sequoia Shadow Shark Skipper Sparrow Spruce Starfish Starling Starlight Summit Swan Swiftfire Tanglewood Tiger Timber Toad Topaz Tornado Toucan Trailblazer Trout Tulip Turtle Valley Viper Waffle Walrus Wanderer Weasel Whale Willow Wolf Wombat Wren Yeti Zebra Zephyr'.split(' ');
+const nameNouns = 'Albatross Alpaca Alligator Antelope Armadillo Badger Bat Bear Beaver Bee Bison Bobcat Buffalo Butterfly Camel Capybara Caribou Cassowary Cat Caterpillar Cheetah Chicken Chimpanzee Chinchilla Chipmunk Cobra Cockatoo Cougar Coyote Crab Crane Crocodile Crow Deer Dingo Dolphin Donkey Dove Dragonfly Duck Eagle Echidna Eel Elephant Elk Falcon Ferret Finch Flamingo Fox Frog Gazelle Gecko Gerbil Giraffe Gnat Goat Goose Gorilla Groundhog Grouse Hamster Hare Hawk Hedgehog Heron Herring Hippopotamus Hornet Horse Hummingbird Hyena Ibex Ibis Iguana Impala Jackal Jaguar Jellyfish Kangaroo Koala Lark Lemur Leopard Lion Lizard Llama Lobster Lynx Macaw Magpie Mallard Manatee Marmot Meerkat Mink Mole Monkey Moose Mosquito Moth Mouse Narwhal Newt Ocelot Octopus Opossum Orangutan Orca Otter Owl Ox Oyster Panda Panther Parrot Peacock Pelican Penguin Pheasant Pig Pigeon Pony Porcupine Puffin Puma Quail Rabbit Raccoon Ram Raven Reindeer Rhinoceros Robin Rooster Salamander Salmon Scorpion Seal Shark Sheep Shrimp Skunk Sloth Snail Snake Sparrow Spider Squid Squirrel Starling Stingray Stork Swan Tapir Tiger Toad Toucan Trout Turkey Turtle Viper Vulture Walrus Weasel Whale Wolf Wolverine Wombat Woodpecker Wren Yak Zebra'.split(' ');
 function randomNamePart(list) {
   const values = new Uint32Array(1);
   try { globalThis.crypto?.getRandomValues(values); } catch { values[0] = Math.floor(Math.random() * 0xffffffff); }
@@ -1208,7 +1221,7 @@ function syncUI() {
   byId('game-status').textContent = {
     pull: selected ? 'Block selected. Drag it or press Enter to pull.' :
       mode === 'daily' ? 'Daily Tower. Make as many successful moves as you can. One attempt per day.' :
-      mode === 'online' && !onlineCanControl() ? `${currentTurnPlayer()?.name || 'Another player'} is moving.` : 'Your move. The top three layers are locked.',
+      mode === 'online' && !onlineCanControl() ? `${currentTurnPlayer()?.name || 'Another player'}'s turn.` : 'Your move. The top three layers are locked.',
     carry: 'Block out. Drag it up to the tower, or press Enter to bring it to the top.',
     place: 'Block above the tower. Drag to position it, then click it to drop.',
     fall: 'Tower collapsing.',
@@ -2791,8 +2804,9 @@ byId('chat-form').addEventListener('submit', event => {
   event.preventDefault();
   const input = byId('chat-input');
   const text = input.value.trim();
-  if (!text || !onlineConnected()) return;
-  if (sendOnline('chat.message', { text })) input.value = '';
+  if (!text) return;
+  if (!onlineConnected()) { byId('chat-status').textContent = 'Chat is reconnecting…'; return; }
+  if (sendOnline('chat.message', { text })) { input.value = ''; byId('chat-status').textContent = ''; }
 });
 byId('copy-room-code').addEventListener('click', async event => {
   const button = event.currentTarget;
