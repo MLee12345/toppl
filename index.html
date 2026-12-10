@@ -232,11 +232,11 @@
     .room-rail, .chat-panel { top: 124px; }
   }
   @media (min-width: 741px) {
-    .game-layout.chat-open .stage { margin-inline: calc(min(320px, 31vw) + 24px); }
+    .game-layout.chat-open .stage { margin-inline: calc(min(320px, 31vw) + 12px); }
     .game-layout.chat-open .view-actions { position: static; }
   }
   @media (min-width: 741px) and (max-width: 1050px) {
-    .game-layout.chat-open .stage { margin-inline: calc(min(270px, 28vw) + 18px); }
+    .game-layout.chat-open .stage { margin-inline: calc(min(270px, 28vw) + 12px); }
     .game-layout.chat-open .room-rail,
     .game-layout.chat-open .chat-panel { width: min(270px, 28vw); min-width: 220px; }
   }
@@ -428,6 +428,8 @@ const DRAG_THRESHOLD = 4;
 const MAX_PLACEMENT_DRAG = .34;
 const MAX_ALIGNMENT_OFFSET = .21;
 const PULL_DISTANCE = LENGTH - EDGE;
+const PULL_COLLAPSE_THRESHOLD = .60;
+const GENUINE_UNSTABLE_OVERHANG = .08;
 const DROP_ACCELERATION = 35;
 const PULL_INERTIA_SPEED = 7.5;
 const PULL_INERTIA_RELIEF = .82;
@@ -572,7 +574,7 @@ function completeDay() {
   progress.lastDay = day();
 }
 
-let game, selected = null, slide = 0, held = null, placement = null, carry = null, docking = null;
+let game, selected = null, slide = 0, pullProgress = 0, held = null, placement = null, carry = null, docking = null;
 let rotation = START_ANGLE, pitch = .34, zoom = 1, autoView = true;
 let width = 0, height = 0, pixelRatio = 1, scale = 1, originY = 0, visibleHeight = 0, panX = 0, panY = 0;
 let resizeFrameUntil = 0;
@@ -812,7 +814,7 @@ function applyOnlineState(state) {
   fallStart = now() - (physics.fallElapsed || 0);
   dropMotion = physics.dropMotion ? { ...physics.dropMotion, start: now() - physics.dropMotion.elapsed } : null;
   docking = physics.docking ? { ...physics.docking, start: now() - physics.docking.elapsed } : null;
-  contactsDirty = true; pulling = null; lastPullSampleAt = 0;
+  contactsDirty = true; pulling = null; lastPullSampleAt = 0; pullProgress = 0;
   // A spectator may be orbiting while snapshots arrive. Do not cancel that
   // pointer gesture on every remote update; only clear active input when this
   // browser owns the turn and is switching authoritative gameplay state.
@@ -1059,6 +1061,7 @@ function start(mode, players = 1, restore = null) {
   const savedPull = restore?.pullState;
   selected = game.phase === 'pull' && savedPull && canPull(savedPull.selected.row, savedPull.selected.slot) ? savedPull.selected : null;
   slide = selected ? savedPull.slide || 0 : 0;
+  pullProgress = 0;
   held = restore?.held || null;
   carry = game.phase === 'carry' ? restore.carry : null;
   docking = null;
@@ -1080,6 +1083,7 @@ function start(mode, players = 1, restore = null) {
   dropMotion = null;
   pulling = null;
   lastPullSampleAt = 0;
+  pullProgress = 0;
   lastCountdown = null;
   lastDailySave = now();
   refreshContacts();
@@ -1395,6 +1399,7 @@ function pullBlock(delta) {
   lastPullSampleAt = sampleTime;
   markTowerTouch();
   slide = next;
+  pullProgress = Math.max(pullProgress, Math.abs(slide) / PULL_DISTANCE);
 
   contactsDirty = true;
   const free = pulledBlockIsFree(row, slot);
@@ -1415,6 +1420,7 @@ function pullBlock(delta) {
     // Any stored pull stress belongs to the tower only while the block is
     // still supporting something above it.
     tension = 0;
+    if (Math.abs(slide) > .04) extract();
   }
 
   if (Math.abs(slide) > .04 && !game.started) {
@@ -1425,8 +1431,8 @@ function pullBlock(delta) {
   } else if (now() - lastDailySave > 210) {
     saveDaily();
   }
-  if (Math.abs(slide) >= PULL_DISTANCE) extract();
-  else queueOnlineState('pull');
+  if (game.phase === 'pull' && Math.abs(slide) >= PULL_DISTANCE) extract();
+  if (game.phase === 'pull') queueOnlineState('pull');
 }
 
 function nudge() {
@@ -1603,6 +1609,7 @@ function finishTurn() {
     persist();
   }
   game.phase = 'pull';
+  pullProgress = 0;
   held = null;
   placement = null;
   dropMotion = null;
@@ -2550,9 +2557,8 @@ function showEnd(focus) {
   }
   byId('end-screen').classList.toggle('daily-result', mode === 'daily');
   const rematchButton = byId('rematch');
-  const rematchReady = mode === 'online' && online.rematchReady;
-  rematchButton.textContent = mode === 'daily' ? 'Play Solo Endless' : rematchReady ? 'Waiting for other players…' : 'Play again';
-  rematchButton.disabled = rematchReady;
+  rematchButton.textContent = mode === 'daily' ? 'Play Solo Endless' : 'Play again';
+  rematchButton.disabled = false;
   const replay = byId('daily-replay');
   replay.hidden = true;
   if (mode === 'daily') {
@@ -2675,7 +2681,9 @@ function stepPhysics(time, dt) {
   // supporting contact outline and stay there long enough to tip.
   imbalance = Math.max(0, imbalance + (overhang > .044 ? dt * wobble * (1 + overhang * 3.2) : -dt * 2));
   updateRisk(risk);
-  if (imbalance > .54) {
+  const genuinelyUnstable = overhang > GENUINE_UNSTABLE_OVERHANG && imbalance > .54;
+  const blockPulledFarEnough = pullProgress >= PULL_COLLAPSE_THRESHOLD;
+  if (imbalance > .54 && (genuinelyUnstable || blockPulledFarEnough)) {
     collapse(time, balance, collectBlocks(time));
     return;
   }
@@ -3075,15 +3083,15 @@ function rematchOnline() {
     physics: { joints: [], tension: 0, imbalance: 0, swayX: 0, swayZ: 0, swayVX: 0, swayVZ: 0, falling: [], fallElapsed: 0, dropMotion: null, docking: null },
     scene: { layers: nextTower.length, loose: false, blocks: towerBlocks(nextTower) }
   };
-  online.rematchReady = true;
-  // Rematch is an opt-in from every connected player. The room only starts
-  // the new game after everyone has pressed this button.
+  online.rematchReady = false;
   if (!sendOnline('game.rematch', { state: nextState })) {
-    online.rematchReady = false;
     showEnd(false);
     return;
   }
-  showEnd(false);
+  // Start this browser immediately. The server broadcasts the same state to
+  // everyone else, and new players can join the room during the new game.
+  applyOnlineState(nextState);
+  showPlayInterface();
   canvas.focus({ preventScroll: true });
 }
 

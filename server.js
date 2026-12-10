@@ -187,13 +187,6 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
         if (message.type === 'state.update' && !ACTIONS.has(message.action)) throw new Error('Invalid action.');
         if (rematch) {
           if (room.state?.phase !== 'end') throw new Error('The rematch is not ready yet.');
-          room.rematchPlayerIds.add(player.id);
-          const connectedPlayers = room.players.filter((candidate) => candidate.connected);
-          const allConnectedPlayersReady = connectedPlayers.length > 0 && connectedPlayers.every((candidate) => room.rematchPlayerIds.has(candidate.id));
-          if (!allConnectedPlayersReady) {
-            broadcast(room, { type: 'rematch.update', room: publicRoom(room) });
-            return;
-          }
         }
         // Optional optimistic version prevents stale tabs overwriting newer snapshots.
         if (message.version !== undefined && message.version !== room.version) throw new Error('State is out of date. Reconnect to receive the latest state.');

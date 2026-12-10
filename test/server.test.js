@@ -135,7 +135,7 @@ test('rejects spectator resets', async t => {
   assert.equal(f.rooms.get(f.host.data.roomCode).version, 0);
 });
 
-test('rematches require each connected player to opt in', async t => {
+test('rematches start immediately without waiting for connected players', async t => {
   const f = await fixture(t);
   const host = await f.connect(f.host);
   const guest = await f.connect(f.guest);
@@ -145,16 +145,20 @@ test('rematches require each connected player to opt in', async t => {
 
   const nextState = { phase: 'pull', tower: [{ slots: [4, 5, 6] }], moves: 0 };
   host.sendMessage({ type: 'game.rematch', state: nextState });
-  const waiting = await guest.next('rematch.update');
-  assert.deepEqual(waiting.room.state, finished);
-  assert.deepEqual(waiting.room.rematchPlayerIds, [f.host.data.playerId]);
-
-  guest.sendMessage({ type: 'game.rematch', state: nextState });
-  const rematch = await host.next('game.rematch');
+  const rematch = await guest.next('game.rematch');
   assert.deepEqual(rematch.state, nextState);
-  assert.equal(rematch.playerId, f.guest.data.playerId);
+  assert.equal(rematch.playerId, f.host.data.playerId);
   assert.deepEqual(rematch.room.rematchPlayerIds, []);
-  assert.equal(rematch.room.turnPlayerId, f.guest.data.playerId);
+  assert.equal(rematch.room.turnPlayerId, f.host.data.playerId);
+  assert.deepEqual(f.rooms.get(f.host.data.roomCode).state, nextState);
+
+  const late = await f.post(`/api/rooms/${f.host.data.roomCode}/join`, { name: 'Late player' });
+  assert.equal(late.status, 200);
+  assert.deepEqual(late.data.room.state, nextState);
+  assert.equal(late.data.room.players.length, 3);
+
+  const hostRematch = await host.next('game.rematch');
+  assert.deepEqual(hostRematch.state, nextState);
 });
 
 test('reconnect preserves playerId, seat, and latest room state', async t => {
