@@ -437,6 +437,11 @@ const WOOD_MASS = 1;
 const WOOD_STATIC_FRICTION = .62;
 const WOOD_KINETIC_FRICTION = .46;
 const WOOD_RESTITUTION = .08;
+// Most blocks use the normal wood grip. A small seeded roll gives some blocks
+// a noticeably smoother or tighter finish without making any tower feel
+// arbitrary to other multiplayer clients.
+const WOOD_GRIP_VARIANT_CHANCE = .20;
+const WOOD_GRIP_VARIATION = .28;
 const START_ANGLE = 0.62;
 const RESET_TOWER_SEED = 'first-tower';
 const ZOOM_MIN = .62;
@@ -934,6 +939,13 @@ function randomFor(seed) {
   };
 }
 
+function randomTowerSeed() {
+  const values = new Uint32Array(2);
+  try { globalThis.crypto?.getRandomValues(values); }
+  catch { values[0] = Math.floor(Math.random() * 0xffffffff); values[1] = Date.now(); }
+  return `tower-${values[0].toString(36)}-${values[1].toString(36)}`;
+}
+
 // 120 x 120 gives the name roller more than fourteen thousand combinations
 // without sending a dictionary over the network or needing an account.
 const nameAdjectives = 'Amber Ancient Arctic Astonishing Autumn Azure Balanced Bashful Bright Breezy Bronze Calm Careful Celestial Cheerful Clever Cloudy Coastal Cosmic Cozy Crimson Curious Daring Dawn Desert Dizzy Dreamy Dusty Electric Emerald Fair Fearless Fern Fierce Fluffy Frosty Galactic Gentle Golden Graceful Green Hasty Hazel Hidden Honey Icy Indigo Jolly Jovial Keen Kind Lively Lucky Lunar Magic Marble Merry Misty Mossy Mystic Nimble Noble Noisy Northern Odd Olive Onyx Orange Orchid Pacific Patient Peachy Peppery Plucky Polished Prismatic Proud Purple Quick Quiet Radiant Rainy Rapid Rare Rebel Red Regal Reliable Retro Rising Rocky Rosy Royal Ruby Rusty Saffron Salty Scarlet Secret Shady Shimmering Silky Silver Sleepy Smiling Sneaky Solar Sonic Sparkling Spirited Spry Steady Stellar Stormy Sunny Swift Teal Tender Thunderous Tiny Toasty Topaz Tranquil Tropical Twilight Velvet Verdant Vibrant Violet Warm Wandering Wild Windy Wise Witty Wooden Zealous Zesty'.split(' ');
@@ -954,19 +966,24 @@ function initialTower(seed, daily, layers = LAYERS) {
   return Array.from({ length: layers }, (_, row) => ({
     orientation: row % 2,
     offset: daily ? (random() - .5) * .17 : 0,
-    slots: Array.from({ length: 3 }, (_, slot) => ({
-      id: row * 3 + slot,
-      grain: Math.floor(random() * 100),
-      mass: WOOD_MASS,
-      staticFriction: WOOD_STATIC_FRICTION,
-      kineticFriction: WOOD_KINETIC_FRICTION,
-      restitution: WOOD_RESTITUTION
-    }))
+    slots: Array.from({ length: 3 }, (_, slot) => {
+      const material = random() < WOOD_GRIP_VARIANT_CHANCE
+        ? (random() < .5 ? 1 - WOOD_GRIP_VARIATION : 1 + WOOD_GRIP_VARIATION)
+        : 1;
+      return {
+        id: row * 3 + slot,
+        grain: Math.floor(random() * 100),
+        mass: WOOD_MASS,
+        staticFriction: WOOD_STATIC_FRICTION * material,
+        kineticFriction: WOOD_KINETIC_FRICTION * material,
+        restitution: WOOD_RESTITUTION
+      };
+    })
   }));
 }
 
-function resetTower(layers = LAYERS) {
-  return initialTower(RESET_TOWER_SEED, false, layers);
+function resetTower(seed = RESET_TOWER_SEED, layers = LAYERS) {
+  return initialTower(seed, false, layers);
 }
 
 function dailyTower(date) {
@@ -1029,8 +1046,9 @@ function completedTowerBlocks() {
 
 function start(mode, players = 1, restore = null) {
   const date = day();
+  const towerSeed = mode === 'daily' ? RESET_TOWER_SEED : randomTowerSeed();
   game = restore || {
-    mode, players, date, tower: mode === 'daily' ? dailyTower(date) : resetTower(), moves: 0, score: 0, player: 1, moveCounts: {}, lastMovePlayerId: '',
+    mode, players, date, towerSeed, tower: mode === 'daily' ? dailyTower(date) : resetTower(towerSeed), moves: 0, score: 0, player: 1, moveCounts: {}, lastMovePlayerId: '',
     phase: 'pull', started: false
   };
   playback = null;
@@ -1356,7 +1374,9 @@ function pullBlock(delta) {
   }
   const { row, slot, nudges } = selected;
   const layersAbove = game.tower.length - row - 1;
-  const friction = 1 + Math.min(.75, layersAbove / 19) - nudges * .105;
+  const block = game.tower[row]?.slots[slot];
+  const grip = blockKineticFriction(block) / WOOD_KINETIC_FRICTION;
+  const friction = (1 + Math.min(.75, layersAbove / 19)) * grip - nudges * .105;
   const next = clamp(slide + delta / friction, -PULL_DISTANCE, PULL_DISTANCE);
   const advance = next - slide;
   if (!advance) return;
@@ -3029,9 +3049,10 @@ function rematchOnline() {
     byId('game-status').textContent = 'Waiting for a live room connection.';
     return;
   }
-  const nextTower = resetTower();
+  const towerSeed = randomTowerSeed();
+  const nextTower = resetTower(towerSeed);
   const nextState = {
-    ...copyGameState(game), mode: 'online', players: online.room?.players?.length || 1, date: day(), tower: nextTower, moves: 0,
+    ...copyGameState(game), mode: 'online', players: online.room?.players?.length || 1, date: day(), towerSeed, tower: nextTower, moves: 0,
     score: 0, player: 1, moveCounts: {}, lastMovePlayerId: '', phase: 'pull', started: false,
     held: null, placement: null, carry: null, pullState: null,
     physics: { joints: [], tension: 0, imbalance: 0, swayX: 0, swayZ: 0, swayVX: 0, swayVZ: 0, falling: [], fallElapsed: 0, dropMotion: null, docking: null },
