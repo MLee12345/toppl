@@ -429,6 +429,8 @@ const MAX_PLACEMENT_DRAG = .34;
 const MAX_ALIGNMENT_OFFSET = .21;
 const PULL_DISTANCE = LENGTH - EDGE;
 const DROP_ACCELERATION = 35;
+const PULL_INERTIA_SPEED = 7.5;
+const PULL_INERTIA_RELIEF = .82;
 // Simulation units are metres, kilograms and seconds.  The canvas is only a
 // projection; these values are deliberately shared by every client so a
 // multiplayer move produces the same result on each screen.
@@ -579,7 +581,7 @@ let tension = 0, imbalance = 0, swayX = 0, swayZ = 0, swayVX = 0, swayVZ = 0;
 let joints = [], poses = [], contactsDirty = true;
 let frameTime = now(), fallStart = 0, falling = [], dropMotion = null;
 let drawables = [], canvasPointer = null, activePointers = new Map(), pinchSpan = 0, pinchCenter = null;
-let audio, pulling = null, lastCountdown = null;
+let audio, pulling = null, lastCountdown = null, lastPullSampleAt = 0;
 let dialogFocus = null, lastDailySave = 0;
 let dailyRecording = null, playback = null, recordingDatabase;
 let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, awaitingTurn: false, rematchReady: false, turnAdvanceTimer: null, scene: null, previousScene: null, sceneReceivedAt: 0, pendingStateAt: 0 };
@@ -810,7 +812,7 @@ function applyOnlineState(state) {
   fallStart = now() - (physics.fallElapsed || 0);
   dropMotion = physics.dropMotion ? { ...physics.dropMotion, start: now() - physics.dropMotion.elapsed } : null;
   docking = physics.docking ? { ...physics.docking, start: now() - physics.docking.elapsed } : null;
-  contactsDirty = true; pulling = null;
+  contactsDirty = true; pulling = null; lastPullSampleAt = 0;
   // A spectator may be orbiting while snapshots arrive. Do not cancel that
   // pointer gesture on every remote update; only clear active input when this
   // browser owns the turn and is switching authoritative gameplay state.
@@ -1077,6 +1079,7 @@ function start(mode, players = 1, restore = null) {
   falling = [];
   dropMotion = null;
   pulling = null;
+  lastPullSampleAt = 0;
   lastCountdown = null;
   lastDailySave = now();
   refreshContacts();
@@ -1337,11 +1340,15 @@ function markTowerTouch() {
 
 function grab(row, slot) {
   if (!onlineCanControl() || game.phase !== 'pull' || !canPull(row, slot)) return false;
-  if (selected?.row === row && selected?.slot === slot) return true;
+  if (selected?.row === row && selected?.slot === slot) {
+    lastPullSampleAt = now();
+    return true;
+  }
   if (Math.abs(slide) > .2) tension += .09;
   pulling = null;
   selected = { row, slot, nudges: 0 };
   slide = 0;
+  lastPullSampleAt = now();
   contactsDirty = true;
   tone(410, .1);
   syncUI();
@@ -1380,6 +1387,12 @@ function pullBlock(delta) {
   const next = clamp(slide + delta / friction, -PULL_DISTANCE, PULL_DISTANCE);
   const advance = next - slide;
   if (!advance) return;
+  const sampleTime = now();
+  const hasPreviousSample = lastPullSampleAt > 0;
+  const sampleSeconds = hasPreviousSample ? Math.max(.012, (sampleTime - lastPullSampleAt) / 1000) : .016;
+  const pullSpeed = hasPreviousSample ? Math.abs(advance) / sampleSeconds : 0;
+  const inertiaRelief = 1 - clamp(pullSpeed / PULL_INERTIA_SPEED, 0, 1) * PULL_INERTIA_RELIEF;
+  lastPullSampleAt = sampleTime;
   markTowerTouch();
   slide = next;
 
@@ -1390,11 +1403,14 @@ function pullBlock(delta) {
     const overlap = 1 - Math.abs(slide) / LENGTH;
     const load = joints[row + 1]?.load || 3;
     const inertia = .75 + .25 * Math.sqrt(load / 12);
-    const kick = clamp(advance * (1.96 + overlap * .60), -.92, .92) / inertia;
+    // A quick yank has less time to drag the supporting contact along with it.
+    // Keep a small residual impulse so speed helps rather than making the
+    // tower completely immune to an unrealistic teleport.
+    const kick = clamp(advance * (1.96 + overlap * .60) * inertiaRelief, -.92, .92) / inertia;
     const across = Math.abs(kick) * (slot - 1) * .28;
     disturbTower(row + 1, alongX ? kick : across, alongX ? across : kick);
     scrapeSound(advance, friction);
-    tension += Math.max(0, Math.abs(advance) - .12) * .24 + Math.abs(advance) * .046;
+    tension += (Math.max(0, Math.abs(advance) - .12) * .24 + Math.abs(advance) * .046) * inertiaRelief;
   } else {
     // Any stored pull stress belongs to the tower only while the block is
     // still supporting something above it.
@@ -1432,6 +1448,7 @@ function extract() {
   carry = { x, y, z, angle: source.orientation * Math.PI / 2 };
   if (canvasPointer?.gesture === 'pull') canvasPointer.gesture = 'carry';
   source.slots[slot] = null;
+  lastPullSampleAt = 0;
   const top = game.tower.at(-1);
   const openSlot = [1, 0, 2].find(index => !top.slots[index]);
   placement = { across: (openSlot ?? 1) - 1, along: 0 };
