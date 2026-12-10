@@ -73,10 +73,12 @@ test('adds room chat without changing the synchronized tower state', async t => 
 
 test('only the active player can submit state', async t => {
   const f = await fixture(t);
+  const host = await f.connect(f.host);
   const guest = await f.connect(f.guest);
   guest.sendMessage({ type: 'state.update', action: 'pull', state: { tower: [1] } });
   assert.equal((await guest.next('room.error')).message, 'It is not your turn.');
   assert.equal(f.rooms.get(f.host.data.roomCode).state, null);
+  host.close();
 });
 
 test('broadcasts the same accepted tower state to other computers with increasing versions', async t => {
@@ -131,6 +133,28 @@ test('rejects spectator resets', async t => {
   guest.sendMessage({ type: 'game.reset', state: { moves: 0 } });
   assert.equal((await guest.next('room.error')).message, 'Only the room host can restart.');
   assert.equal(f.rooms.get(f.host.data.roomCode).version, 0);
+});
+
+test('rematches require each connected player to opt in', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  const finished = { phase: 'end', tower: [{ slots: [1, 2, 3] }] };
+  host.sendMessage({ type: 'state.update', action: 'pull', state: finished });
+  await guest.next('state.update');
+
+  const nextState = { phase: 'pull', tower: [{ slots: [4, 5, 6] }], moves: 0 };
+  host.sendMessage({ type: 'game.rematch', state: nextState });
+  const waiting = await guest.next('rematch.update');
+  assert.deepEqual(waiting.room.state, finished);
+  assert.deepEqual(waiting.room.rematchPlayerIds, [f.host.data.playerId]);
+
+  guest.sendMessage({ type: 'game.rematch', state: nextState });
+  const rematch = await host.next('game.rematch');
+  assert.deepEqual(rematch.state, nextState);
+  assert.equal(rematch.playerId, f.guest.data.playerId);
+  assert.deepEqual(rematch.room.rematchPlayerIds, []);
+  assert.equal(rematch.room.turnPlayerId, f.guest.data.playerId);
 });
 
 test('reconnect preserves playerId, seat, and latest room state', async t => {

@@ -774,6 +774,7 @@ function applyOnlineRoom(room) {
     return false;
   }
   online.room = room;
+  online.rematchReady = Boolean(room.rematchPlayerIds?.includes(online.playerId));
   online.roomCode = room.code || online.roomCode;
   persist();
   renderRoomChat();
@@ -846,7 +847,6 @@ function handleOnlineMessage(message) {
     applyOnlineRoom(message.room);
   } else if (message.type === 'rematch.update') {
     applyOnlineRoom(message.room);
-    online.rematchReady = false;
     if (game.phase === 'end') showEnd(false);
   } else if (message.type === 'state.update' || message.type === 'game.reset' || message.type === 'game.rematch') {
     applyOnlineRoom(message.room);
@@ -2512,8 +2512,10 @@ function showEnd(focus) {
     }));
   }
   byId('end-screen').classList.toggle('daily-result', mode === 'daily');
-  byId('rematch').textContent = mode === 'daily' ? 'Play Solo Endless' : 'Play again';
-  byId('rematch').disabled = false;
+  const rematchButton = byId('rematch');
+  const rematchReady = mode === 'online' && online.rematchReady;
+  rematchButton.textContent = mode === 'daily' ? 'Play Solo Endless' : rematchReady ? 'Waiting for other players…' : 'Play again';
+  rematchButton.disabled = rematchReady;
   const replay = byId('daily-replay');
   replay.hidden = true;
   if (mode === 'daily') {
@@ -2840,6 +2842,9 @@ canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('lostpointercapture', endPointer);
 canvas.addEventListener('wheel', event => {
+  // Ordinary wheel scrolling must not change the tower. Pinch-to-zoom
+  // trackpads still arrive as a modified wheel event.
+  if (!event.ctrlKey && !event.metaKey) return;
   event.preventDefault();
   autoView = false;
   zoom = clamp(zoom * Math.exp(-event.deltaY * .0014), ZOOM_MIN, ZOOM_MAX);
@@ -2918,9 +2923,6 @@ function showPlayInterface() {
   byId('end-screen').hidden = true;
   layout.classList.remove('game-ended');
   byId('replay-controls').hidden = true;
-  // A result card can be taller than the viewport on mobile. Start the new
-  // run at the top so the tower is never left partially scrolled off-screen.
-  window.scrollTo(0, 0);
 }
 
 function showOnlinePanel() {
@@ -3035,14 +3037,15 @@ function rematchOnline() {
     physics: { joints: [], tension: 0, imbalance: 0, swayX: 0, swayZ: 0, swayVX: 0, swayVZ: 0, falling: [], fallElapsed: 0, dropMotion: null, docking: null },
     scene: { layers: nextTower.length, loose: false, blocks: towerBlocks(nextTower) }
   };
-  online.rematchReady = false;
-  // The player who clicks starts immediately. Existing players receive the
-  // new room state, and later joiners receive it when they enter the room.
-  showPlayInterface();
+  online.rematchReady = true;
+  // Rematch is an opt-in from every connected player. The room only starts
+  // the new game after everyone has pressed this button.
   if (!sendOnline('game.rematch', { state: nextState })) {
+    online.rematchReady = false;
     showEnd(false);
     return;
   }
+  showEnd(false);
   canvas.focus({ preventScroll: true });
 }
 
@@ -3110,7 +3113,7 @@ byId('share-room').addEventListener('click', async event => {
   }
 });
 byId('help').addEventListener('click', () => openDialog('How to play',
-  '<ol><li><strong>Pull.</strong> Tap a block below the locked top three layers. Drag along its length to slide it out.</li><li><strong>Place.</strong> Drag the extracted block up to the top and let the game turn it. Drag it into position, let go, then click the block to drop it. The game lines up the blocks automatically.</li><li><strong>Keep going.</strong> The turn advances once the block lands. The tower keeps wobbling and can still fall.</li></ol><p>Drag empty space to orbit. While carrying or placing, you can also drag the stack to orbit. Scroll or pinch to zoom. With the arena focused, use Enter to act, the arrow keys to pan or place, and N to nudge a gripped block.</p>'));
+  '<ol><li><strong>Pull.</strong> Tap a block below the locked top three layers. Drag along its length to slide it out.</li><li><strong>Place.</strong> Drag the extracted block up to the top and let the game turn it. Drag it into position, let go, then click the block to drop it. The game lines up the blocks automatically.</li><li><strong>Keep going.</strong> The turn advances once the block lands. The tower keeps wobbling and can still fall.</li></ol><p>Drag empty space to orbit. While carrying or placing, you can also drag the stack to orbit. Use the zoom controls or pinch to zoom. With the arena focused, use Enter to act, the arrow keys to pan or place, and N to nudge a gripped block.</p>'));
 byId('restart').addEventListener('click', () => {
   if ((game.mode === 'daily' && game.started) || (game.mode === 'online' && !onlineIsHost())) return;
   // Online rooms use the host permission already enforced by the server;
