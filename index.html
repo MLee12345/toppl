@@ -2677,6 +2677,22 @@ function containsPoint(face, x, y) {
   return inside;
 }
 
+function cancelCanvasGesture() {
+  if (!canvasPointer && !activePointers.size) return;
+  const pointerId = canvasPointer?.id;
+  if (pointerId !== undefined && canvas.hasPointerCapture?.(pointerId)) canvas.releasePointerCapture(pointerId);
+  activePointers.clear();
+  canvasPointer = null;
+  pinchSpan = 0;
+  pinchCenter = null;
+  pulling = null;
+}
+
+// Page scrolling can move the canvas underneath a captured pointer. Cancel
+// that gesture so a scroll never turns into a jump in the tower or a partial
+// block pull.
+window.addEventListener('scroll', cancelCanvasGesture, { passive: true });
+
 function hit(point) {
   for (let index = drawables.length - 1; index >= 0; index--) {
     const item = drawables[index];
@@ -2856,11 +2872,18 @@ function hideOnlinePanel() {
   byId('online-screen').hidden = true;
 }
 
-function showOnlinePanel() {
-  if (byId('dialog').open) byId('dialog').close();
+function showPlayInterface() {
   byId('end-screen').hidden = true;
   layout.classList.remove('game-ended');
   byId('replay-controls').hidden = true;
+  // A result card can be taller than the viewport on mobile. Start the new
+  // run at the top so the tower is never left partially scrolled off-screen.
+  window.scrollTo(0, 0);
+}
+
+function showOnlinePanel() {
+  if (byId('dialog').open) byId('dialog').close();
+  showPlayInterface();
   const screen = byId('online-screen');
   const nameField = byId('online-name');
   const serverField = byId('online-server');
@@ -2973,8 +2996,7 @@ function rematchOnline() {
   online.rematchReady = false;
   // The player who clicks starts immediately. Existing players receive the
   // new room state, and later joiners receive it when they enter the room.
-  byId('end-screen').hidden = true;
-  layout.classList.remove('game-ended');
+  showPlayInterface();
   if (!sendOnline('game.rematch', { state: nextState })) {
     showEnd(false);
     return;
@@ -3079,9 +3101,15 @@ byId('dialog').addEventListener('close', () => {
   dialogFocus?.focus();
 });
 byId('rematch').addEventListener('click', () => {
-  if (game.mode === 'daily') switchMode('solo');
+  if (game.mode === 'daily') {
+    showPlayInterface();
+    switchMode('solo');
+  }
   else if (game.mode === 'online') rematchOnline();
-  else start(game.mode, game.players);
+  else {
+    showPlayInterface();
+    start(game.mode, game.players);
+  }
   canvas.focus({ preventScroll: true });
 });
 byId('daily-replay').addEventListener('click', viewDailyReplay);
