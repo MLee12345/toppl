@@ -1364,15 +1364,22 @@ function pullBlock(delta) {
   slide = next;
 
   contactsDirty = true;
-  const alongX = game.tower[row].orientation === 0;
-  const overlap = 1 - Math.abs(slide) / LENGTH;
-  const load = joints[row + 1]?.load || 3;
-  const inertia = .75 + .25 * Math.sqrt(load / 12);
-  const kick = clamp(advance * (1.96 + overlap * .60), -.92, .92) / inertia;
-  const across = Math.abs(kick) * (slot - 1) * .28;
-  disturbTower(row + 1, alongX ? kick : across, alongX ? across : kick);
-  scrapeSound(advance, friction);
-  tension += Math.max(0, Math.abs(advance) - .12) * .24 + Math.abs(advance) * .046;
+  const free = pulledBlockIsFree(row, slot);
+  if (!free) {
+    const alongX = game.tower[row].orientation === 0;
+    const overlap = 1 - Math.abs(slide) / LENGTH;
+    const load = joints[row + 1]?.load || 3;
+    const inertia = .75 + .25 * Math.sqrt(load / 12);
+    const kick = clamp(advance * (1.96 + overlap * .60), -.92, .92) / inertia;
+    const across = Math.abs(kick) * (slot - 1) * .28;
+    disturbTower(row + 1, alongX ? kick : across, alongX ? across : kick);
+    scrapeSound(advance, friction);
+    tension += Math.max(0, Math.abs(advance) - .12) * .24 + Math.abs(advance) * .046;
+  } else {
+    // Any stored pull stress belongs to the tower only while the block is
+    // still supporting something above it.
+    tension = 0;
+  }
 
   if (Math.abs(slide) > .04 && !game.started) {
     game.started = true;
@@ -1607,6 +1614,34 @@ function blockKineticFriction(block) {
   return clamp(Number(block?.kineticFriction) || WOOD_KINETIC_FRICTION, .03, 1.2);
 }
 
+function pulledBlockIsFree(row, slot) {
+  if (game.phase !== 'pull' || selected?.row !== row || selected.slot !== slot) return false;
+  const block = game.tower[row]?.slots[slot];
+  const above = game.tower[row + 1];
+  if (!block || !above) return true;
+
+  // A pulled block stops carrying or disturbing the tower as soon as it no
+  // longer has a contact with the layer above it. The remaining blocks in its
+  // own row stay in the simulation; only the detached block is free.
+  const pulled = footprint(game.tower[row], block, row, slot);
+  return !above.slots.some((aboveBlock, aboveSlot) => {
+    if (!aboveBlock) return false;
+    const support = footprint(above, aboveBlock, row + 1, aboveSlot);
+    return Math.min(pulled.right, support.right) - Math.max(pulled.left, support.left) > .008 &&
+      Math.min(pulled.far, support.far) - Math.max(pulled.near, support.near) > .008;
+  });
+}
+
+function towerWobbleFactor() {
+  if (!game?.tower?.length) return 1;
+  const layers = game.tower.length;
+  const missing = game.tower.reduce((total, row) => total + row.slots.filter(block => !block).length, 0);
+  const turnWear = Math.min(.72, Math.max(0, game.moves || 0) * .024);
+  const gapWear = Math.min(.48, missing / Math.max(1, layers * 3) * .9);
+  const heightWear = Math.min(.30, Math.max(0, layers - LAYERS) * .05);
+  return 1 + turnWear + gapWear + heightWear;
+}
+
 function turn(a, b, c) {
   return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
@@ -1629,7 +1664,7 @@ function refreshContacts() {
   if (!contactsDirty) return;
   const tower = game.tower;
   const rows = tower.map((row, index) => row.slots.flatMap((block, slot) =>
-    block && !(dropMotion && !dropMotion.impacted && block.id === dropMotion.id)
+    block && !pulledBlockIsFree(index, slot) && !(dropMotion && !dropMotion.impacted && block.id === dropMotion.id)
       ? [footprint(row, block, index, slot)] : []));
   joints = rows.map((blocks, index) => {
     const joint = joints[index] || {
@@ -1663,6 +1698,7 @@ function refreshContacts() {
     return joint;
   });
   let load = 0;
+  const wobble = towerWobbleFactor();
   for (let index = joints.length - 1; index >= 0; index--) {
     const joint = joints[index];
     load += joint.rowMass;
@@ -1673,15 +1709,20 @@ function refreshContacts() {
     joint.load = load;
     const heightRatio = joints.length > 1 ? index / (joints.length - 1) : 0;
     joint.support = support;
-    joint.stiffness = (22 + 25 * support) * (1 - heightRatio * .32) / (.82 + .18 * Math.sqrt(load / 12));
-    joint.damping = Math.max(.94, 2.08 + 1.02 * support + (index === 0 ? .96 : 0) - heightRatio * .84);
-    joint.coupling = 7.4 + 14 * support;
+    const softness = 1 + (wobble - 1) * .22;
+    joint.stiffness = (22 + 25 * support) * (1 - heightRatio * .32) /
+      ((.82 + .18 * Math.sqrt(load / 12)) * softness);
+    joint.damping = Math.max(.86,
+      (2.08 + 1.02 * support + (index === 0 ? .96 : 0) - heightRatio * .84) /
+      (1 + (wobble - 1) * .14));
+    joint.coupling = (7.4 + 14 * support) * (1 + (wobble - 1) * .10);
   }
   contactsDirty = false;
 }
 
 function assessBalance() {
   let mass = 0, x = 0, y = 0, z = 0;
+  const wobble = towerWobbleFactor();
   let worst = { outside: -Infinity, forceX: 0, forceZ: 0, index: 0 };
   for (let index = joints.length - 1; index >= 0; index--) {
     const joint = joints[index];
@@ -1714,7 +1755,7 @@ function assessBalance() {
       }
     });
     if (outside > .008) {
-      const torque = Math.min(.16, (outside - .008) * .42);
+      const torque = Math.min(.16 * wobble, (outside - .008) * .42 * wobble);
       joint.tx += forceX * torque;
       joint.tz += forceZ * torque;
     }
@@ -2499,7 +2540,7 @@ function updateRisk(risk) {
 
 function disturbTower(index, x, z) {
   const hitLoad = Math.max(1, joints[index]?.load || joints.at(-1)?.load || 1);
-  const towerImpulse = clamp(1 / Math.sqrt(hitLoad / 9), .42, 1.55);
+  const towerImpulse = clamp(1 / Math.sqrt(hitLoad / 9), .42, 1.55) * towerWobbleFactor();
   swayVX = clamp(swayVX + x * .096 * towerImpulse, -.19, .19);
   swayVZ = clamp(swayVZ + z * .096 * towerImpulse, -.19, .19);
   joints.forEach((joint, level) => {
@@ -2588,11 +2629,12 @@ function stepPhysics(time, dt) {
   const peak = stepJoints(dt);
   updatePoses();
   tension = Math.max(0, tension - dt * .73);
+  const wobble = towerWobbleFactor();
   const overhang = balance.outside;
-  const risk = Math.max(0, .32 + overhang * 2.3) + tension + peak * 4;
+  const risk = Math.max(0, .32 + overhang * 2.3 * wobble) + tension + peak * 4 * wobble;
   // Removal alone doesn't topple the tower. Its weight must move beyond the
   // supporting contact outline and stay there long enough to tip.
-  imbalance = Math.max(0, imbalance + (overhang > .044 ? dt * (1 + overhang * 3.2) : -dt * 2));
+  imbalance = Math.max(0, imbalance + (overhang > .044 ? dt * wobble * (1 + overhang * 3.2) : -dt * 2));
   updateRisk(risk);
   if (imbalance > .54) {
     collapse(time, balance, collectBlocks(time));
