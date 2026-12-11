@@ -112,8 +112,8 @@
   .block-guide .icon-button { font-size: 15px; font-weight: 750; }
   .block-guide-tip { position: absolute; z-index: 1; top: 100%; right: 0; width: min(226px, calc(100vw - 24px)); padding-top: 5px; }
   .block-guide-tip dl { display: grid; grid-template-columns: 34px 1fr; align-items: start; gap: 9px 8px; margin: 0; padding: 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); box-shadow: 0 5px 16px #25252019; font-size: 12px; line-height: 1.35; }
-  .block-guide-tip dt { text-align: center; color: var(--green); font-size: 11px; font-weight: 800; }
-  .block-guide-tip dt .icon { width: 14px; height: 14px; }
+  .block-guide-tip dt { text-align: center; color: var(--green); font-size: 15px; font-weight: 800; }
+  .block-guide-tip dt .icon { width: 19px; height: 19px; }
   .block-guide-tip dd { margin: 0; }
   #center:focus-visible { outline: 0; }
   .orbit-hint { display: none; }
@@ -174,8 +174,10 @@
   .online-field input:focus-visible { outline: 0; border-color: #7d7a6f; box-shadow: 0 0 0 2px #7d7a6f24; }
   .online-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .online-actions button, .join-room-panel button { min-height: 42px; }
-  .join-room-panel { display: grid; gap: 10px; max-height: 0; opacity: 0; overflow: hidden; transform: translateY(-8px); transition: max-height .28s ease, opacity .22s ease, transform .28s ease; }
-  .join-room-panel[data-open="true"] { max-height: 150px; opacity: 1; transform: translateY(0); }
+  .join-room-panel, .turn-seconds-panel { max-height: 0; opacity: 0; overflow: hidden; transform: translateY(-8px); transition: max-height .28s ease, opacity .22s ease, transform .28s ease; }
+  .join-room-panel[data-open="true"], .turn-seconds-panel[data-open="true"] { opacity: 1; transform: translateY(0); }
+  .join-room-panel { display: grid; gap: 10px; }
+  .join-room-panel[data-open="true"] { max-height: 150px; }
   .join-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .online-error { margin: 0; color: #a53c31; text-align: center; font-size: 13px; }
   .room-rail { position: fixed; z-index: 4; top: 88px; bottom: 12px; left: 12px; display: grid; align-content: start; gap: 20px; width: min(320px, 31vw); min-width: 252px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #f8f7f1f5; box-shadow: 12px 0 34px #2d2a210b; backdrop-filter: blur(9px); overflow: hidden; }
@@ -232,6 +234,9 @@
   .player-setup .primary { justify-self: end; }
   .room-settings-form { display: grid; gap: 14px; }
   .room-settings-form .dialog-actions { margin-top: 0; }
+  .turn-seconds-panel { margin-inline: -5px; }
+  .turn-seconds-panel[data-open="true"] { max-height: 50px; }
+  .turn-seconds-panel .room-settings-row { padding: 9px 5px 5px; }
   .room-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; font-size: 14px; font-weight: 650; }
   .room-settings-row input[role="switch"] { appearance: none; width: 36px; height: 22px; margin: 0; padding: 2px; border: 1px solid #8e8a7e; border-radius: 15px; background: #e8e5db; cursor: pointer; }
   .room-settings-row input[role="switch"]::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: #777367; }
@@ -309,7 +314,7 @@
     .chat-form input, .chat-form button { min-height: 44px; border-radius: 8px; }
     .chat-form button { padding-inline: 14px; }
   }
-@media (prefers-reduced-motion: reduce) { .join-room-panel { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .join-room-panel, .turn-seconds-panel { transition: none; } }
 </style>
 </head>
 <body>
@@ -446,8 +451,12 @@
 <dialog id="room-settings" aria-labelledby="room-settings-title">
   <div class="dialog-head"><h2 id="room-settings-title">Room settings</h2><button class="icon-button" id="close-room-settings" type="button" aria-label="Close room settings"><canvas class="icon" data-icon="close" aria-hidden="true"></canvas></button></div>
   <form class="room-settings-form" id="room-settings-form">
-    <label class="room-settings-row">Turn time limit on<input id="turn-timer-enabled" type="checkbox" role="switch"></label>
-    <label class="room-settings-row" id="turn-seconds-row" hidden>Seconds per turn<input id="turn-seconds" type="text" inputmode="numeric" maxlength="3" value="30" autocomplete="off" required></label>
+    <div>
+      <label class="room-settings-row">Turn time limit on<input id="turn-timer-enabled" type="checkbox" role="switch" aria-controls="turn-seconds-panel"></label>
+      <div class="turn-seconds-panel" id="turn-seconds-panel" data-open="false" aria-hidden="true" inert>
+        <label class="room-settings-row">Seconds per turn<input id="turn-seconds" type="text" inputmode="numeric" maxlength="3" value="30" autocomplete="off" required disabled></label>
+      </div>
+    </div>
     <label class="room-settings-row">Add special blocks<input id="special-blocks-enabled" type="checkbox" role="switch"></label>
     <p id="room-settings-error" role="alert" hidden></p>
     <div class="dialog-actions"><button class="primary" type="submit">Save settings</button></div>
@@ -517,7 +526,7 @@ const paths = {
   check: 'M5 12 10 17 19 8',
   attention: 'M12 5V14 M12 18H12.1',
   settings: 'M10 3H14L14.6 5.4L16 6.2L18.4 5.5L20.4 9L18.6 10.7V13.3L20.4 15L18.4 18.5L16 17.8L14.6 18.6L14 21H10L9.4 18.6L8 17.8L5.6 18.5L3.6 15L5.4 13.3V10.7L3.6 9L5.6 5.5L8 6.2L9.4 5.4Z M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
-  'stopwatch-plus': 'M1.5 13.5H6 M3.75 11.25V15.75 M15 5H19 M17 5V8 M20.9 9.6L22.3 8.2 M22.5 13.5A5.5 5.5 0 1 1 11.5 13.5A5.5 5.5 0 1 1 22.5 13.5 M17 10.9V13.5L18.6 15.1',
+  'stopwatch-plus': 'M2.8 13.5H7.3 M5.05 11.25V15.75 M15 5H19 M17 5V8 M20.9 9.6L22.3 8.2 M22.5 13.5A5.5 5.5 0 1 1 11.5 13.5A5.5 5.5 0 1 1 22.5 13.5 M17 10.9V13.5L18.6 15.1',
   close: 'M5 5 19 19 M19 5 5 19',
   play: 'M8 5 19 12 8 19Z',
   pause: 'M8 5V19 M16 5V19'
@@ -3292,12 +3301,16 @@ byId('share-room').addEventListener('click', async event => {
 });
 const roomSettings = byId('room-settings');
 const enableTimer = byId('turn-timer-enabled');
+const turnSecondsPanel = byId('turn-seconds-panel');
 const turnSecondsField = byId('turn-seconds');
 const enableSpecialBlocks = byId('special-blocks-enabled');
 const roomSettingsError = byId('room-settings-error');
 function syncTurnTimeField() {
-  byId('turn-seconds-row').hidden = !enableTimer.checked;
-  turnSecondsField.disabled = !enableTimer.checked;
+  const open = enableTimer.checked;
+  turnSecondsPanel.dataset.open = String(open);
+  turnSecondsPanel.setAttribute('aria-hidden', String(!open));
+  turnSecondsPanel.inert = !open;
+  turnSecondsField.disabled = !open;
   roomSettingsError.hidden = true;
 }
 byId('open-room-settings').addEventListener('click', () => {

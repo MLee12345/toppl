@@ -244,7 +244,7 @@ test('special blocks apply to the room order and refresh the clock for a double 
   assert.equal(room.turn.deadline - time, 35_000);
 });
 
-test('the stopwatch credits the extractor when another player places the block', async t => {
+test('the stopwatch credits the player who places the block after a handoff', async t => {
   const time = 1000;
   const f = await fixture(t, { now: () => time });
   const third = await f.post(`/api/rooms/${f.host.data.roomCode}/join`, { name: 'Sam' });
@@ -271,14 +271,14 @@ test('the stopwatch credits the extractor when another player places the block',
   const reconnectedHost = await f.connect(f.host);
   other.sendMessage({ type: 'state.update', action: 'move', turnNumber: next.turn.number, state: { phase: 'pull', moves: 2 } });
   other.sendMessage({ type: 'turn.advance', turnNumber: next.turn.number });
-  const bonusTurn = (await reconnectedHost.next('turn.update')).room;
-  assert.equal(bonusTurn.turnPlayerId, f.host.data.playerId);
-  assert.equal(bonusTurn.turn.deadline - time, 35_000);
-  reconnectedHost.sendMessage({ type: 'state.update', action: 'move', turnNumber: bonusTurn.turn.number, state: { phase: 'pull', moves: 3 } });
-  reconnectedHost.sendMessage({ type: 'turn.advance', turnNumber: bonusTurn.turn.number });
+  const extractorTurn = (await reconnectedHost.next('turn.update')).room;
+  assert.equal(extractorTurn.turnPlayerId, f.host.data.playerId);
+  assert.equal(extractorTurn.turn.deadline - time, 30_000);
+  reconnectedHost.sendMessage({ type: 'state.update', action: 'move', turnNumber: extractorTurn.turn.number, state: { phase: 'pull', moves: 3 } });
+  reconnectedHost.sendMessage({ type: 'turn.advance', turnNumber: extractorTurn.turn.number });
   const placerTurn = (await reconnectedHost.next('turn.update')).room;
   assert.equal(placerTurn.turnPlayerId, f.guest.data.playerId);
-  assert.equal(placerTurn.turn.deadline - time, 30_000);
+  assert.equal(placerTurn.turn.deadline - time, 35_000);
 });
 
 test('broadcasts reset and returns turn to the host', async t => {

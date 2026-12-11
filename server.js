@@ -124,10 +124,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
   }
 
   function advanceTurn(room, reason) {
-    if (reason === 'move') {
-      applySpecialBlock(room, room.turnPlayerId, room.completedBlockId);
-      room.blockPullerId = null;
-    }
+    if (reason === 'move') applySpecialBlock(room, room.turnPlayerId, room.completedBlockId);
     if (reason === 'move' && room.pullsRemaining > 1) {
       room.pullsRemaining--;
       room.bonusSeconds = 0;
@@ -150,7 +147,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
       case 'skip': room.skippedPlayers.add(playerId); break;
       case 'reverse': room.direction *= -1; break;
       case 'time':
-        if (room.settings.turnSeconds && room.blockPullerId) room.pendingTimeBonuses.add(room.blockPullerId);
+        if (room.settings.turnSeconds) room.pendingTimeBonuses.add(playerId);
         break;
     }
   }
@@ -165,7 +162,6 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     room.skippedPlayers.clear();
     room.bonusSeconds = 0;
     room.pendingTimeBonuses.clear();
-    room.blockPullerId = null;
     updateClock(room, true);
   }
   function code() {
@@ -208,7 +204,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
       players: [], state: null, canAdvance: false, chat: [], rematchPlayerIds: new Set(),
       settings: { turnSeconds: 0, specialBlocks: false }, deadline: null, clock: null,
       turnNumber: 0, direction: 1, pullsRemaining: 1,
-      nextTurnDouble: false, skippedPlayers: new Set(), bonusSeconds: 0, pendingTimeBonuses: new Set(), blockPullerId: null
+      nextTurnDouble: false, skippedPlayers: new Set(), bonusSeconds: 0, pendingTimeBonuses: new Set()
     };
     if (typeof req.body?.name !== 'string' || !req.body.name.trim()) return res.status(400).json({ message: 'Enter a name before creating a room.' });
     const player = addPlayer(room, req.body.name, session(req, res));
@@ -357,11 +353,6 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
         }
         room.canAdvance = !reset && !rematch && MOVE_ACTIONS.has(message.action);
         room.completedBlockId = room.canAdvance ? room.state?.held?.id : null;
-        // Keep the extractor's identity if another player takes over a held block.
-        const heldBlockId = nextState.held?.id;
-        if (!room.canAdvance && heldBlockId !== room.state?.held?.id) {
-          room.blockPullerId = Number.isInteger(heldBlockId) ? player.id : null;
-        }
         room.state = nextState;
         room.version++;
         if (reset) {

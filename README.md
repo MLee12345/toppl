@@ -25,7 +25,7 @@ Special blocks have matching symbols on both ends. Hover over **?** below the vi
 | ×2 | The next player pulls two blocks. Their timer resets after the first block lands. |
 | ⊘ | Skip your next turn. |
 | ⇄ | Reverse the turn order. |
-| + stopwatch | Add 5 seconds to the next turn of the player who pulled it. Each turn can receive one bonus. |
+| + stopwatch | Add 5 seconds to the next turn of the player who placed it. Each turn can receive one bonus. |
 
 The stopwatch appears on blocks and in the guide when the turn timer is enabled. **Play again** keeps the room settings and starts a fresh game.
 
