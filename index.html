@@ -437,9 +437,9 @@
 <dialog id="room-settings" aria-labelledby="room-settings-title">
   <div class="dialog-head"><h2 id="room-settings-title">Room settings</h2><button class="icon-button" id="close-room-settings" type="button" aria-label="Close room settings"><canvas class="icon" data-icon="close" aria-hidden="true"></canvas></button></div>
   <form class="room-settings-form" id="room-settings-form">
-    <label class="room-settings-row">turn time limit on<input id="turn-timer-enabled" type="checkbox" role="switch"></label>
+    <label class="room-settings-row">Turn time limit on<input id="turn-timer-enabled" type="checkbox" role="switch"></label>
     <label class="room-settings-row" id="turn-seconds-row" hidden>Seconds per turn<input id="turn-seconds" type="text" inputmode="numeric" maxlength="3" value="30" autocomplete="off" required></label>
-    <label class="room-settings-row">add special blocks<input id="special-blocks-enabled" type="checkbox" role="switch"></label>
+    <label class="room-settings-row">Add special blocks<input id="special-blocks-enabled" type="checkbox" role="switch"></label>
     <p id="room-settings-error" role="alert" hidden></p>
     <div class="dialog-actions"><button class="primary" type="submit">Save settings</button></div>
   </form>
@@ -504,7 +504,7 @@ const paths = {
   plus: 'M5 12H19 M12 5V19',
   center: 'M8 3H3V8 M16 3H21V8 M21 16V21H16 M8 21H3V16 M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
   copy: 'M8 7V3H20V17H16 M4 7H16V21H4Z',
-  share: 'M8.5 8.5H7A3 3 0 0 0 4 11.5V18A3 3 0 0 0 7 21H17A3 3 0 0 0 20 18V11.5A3 3 0 0 0 17 8.5H15.5 M12 12.5V1.5 M8.5 5 12 1.5 15.5 5',
+  share: 'M8.5 8H7.5A2.5 2.5 0 0 0 5 10.5V19.5A2.5 2.5 0 0 0 7.5 22H16.5A2.5 2.5 0 0 0 19 19.5V10.5A2.5 2.5 0 0 0 16.5 8H15.5 M12 12.5V1.5 M8.5 5 12 1.5 15.5 5',
   check: 'M5 12 10 17 19 8',
   attention: 'M12 5V14 M12 18H12.1',
   settings: 'M10 3H14L14.6 5.4L16 6.2L18.4 5.5L20.4 9L18.6 10.7V13.3L20.4 15L18.4 18.5L16 17.8L14.6 18.6L14 21H10L9.4 18.6L8 17.8L5.6 18.5L3.6 15L5.4 13.3V10.7L3.6 9L5.6 5.5L8 6.2L9.4 5.4Z M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
