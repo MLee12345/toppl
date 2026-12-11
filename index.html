@@ -112,7 +112,8 @@
   .block-guide .icon-button { font-size: 15px; font-weight: 750; }
   .block-guide-tip { position: absolute; z-index: 1; top: 100%; right: 0; width: min(226px, calc(100vw - 24px)); padding-top: 5px; }
   .block-guide-tip dl { display: grid; grid-template-columns: 34px 1fr; align-items: start; gap: 9px 8px; margin: 0; padding: 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); box-shadow: 0 5px 16px #25252019; font-size: 12px; line-height: 1.35; }
-  .block-guide-tip dt { text-align: center; color: var(--green); font-weight: 800; }
+  .block-guide-tip dt { text-align: center; color: var(--green); font-size: 11px; font-weight: 800; }
+  .block-guide-tip dt .icon { width: 14px; height: 14px; }
   .block-guide-tip dd { margin: 0; }
   #center:focus-visible { outline: 0; }
   .orbit-hint { display: none; }
@@ -355,9 +356,9 @@
               <button class="icon-button" id="block-guide-button" type="button" aria-label="Special block guide" aria-controls="block-guide-tip" aria-expanded="false">?</button>
               <div class="block-guide-tip" id="block-guide-tip" hidden>
                 <dl id="block-guide-list">
-                  <dt>×2</dt><dd>The next player pulls two blocks</dd>
+                  <dt>×2</dt><dd>next player pulls two blocks</dd>
                   <dt>⊘</dt><dd>skip your next turn</dd>
-                  <dt>⇄</dt><dd>Reverse the turn order.</dd>
+                  <dt>⇄</dt><dd>reverse the turn order</dd>
                   <dt id="block-guide-time-symbol" hidden><canvas class="icon" data-icon="stopwatch-plus" aria-hidden="true"></canvas><span class="sr-only">Plus stopwatch</span></dt>
                   <dd id="block-guide-time-description" hidden></dd>
                 </dl>
@@ -516,7 +517,7 @@ const paths = {
   check: 'M5 12 10 17 19 8',
   attention: 'M12 5V14 M12 18H12.1',
   settings: 'M10 3H14L14.6 5.4L16 6.2L18.4 5.5L20.4 9L18.6 10.7V13.3L20.4 15L18.4 18.5L16 17.8L14.6 18.6L14 21H10L9.4 18.6L8 17.8L5.6 18.5L3.6 15L5.4 13.3V10.7L3.6 9L5.6 5.5L8 6.2L9.4 5.4Z M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
-  'stopwatch-plus': 'M1.5 13.5H7.5 M4.5 10.5V16.5 M13 4H18 M15.5 4V7 M20 8.8L21.5 7.2 M22 13.5A6.5 6.5 0 1 1 9 13.5A6.5 6.5 0 1 1 22 13.5 M15.5 10V13.5L17.5 15.5',
+  'stopwatch-plus': 'M1.5 13.5H6 M3.75 11.25V15.75 M15 5H19 M17 5V8 M20.9 9.6L22.3 8.2 M22.5 13.5A5.5 5.5 0 1 1 11.5 13.5A5.5 5.5 0 1 1 22.5 13.5 M17 10.9V13.5L18.6 15.1',
   close: 'M5 5 19 19 M19 5 5 19',
   play: 'M8 5 19 12 8 19Z',
   pause: 'M8 5V19 M16 5V19'
@@ -869,7 +870,7 @@ function applyOnlineRoom(room) {
   const timerBonus = byId('block-guide-time-description');
   byId('block-guide-time-symbol').hidden = !hasTimer;
   timerBonus.hidden = !hasTimer;
-  if (hasTimer) timerBonus.textContent = `Add ${room.timeBonusSeconds} seconds to your next turn.`;
+  if (hasTimer) timerBonus.textContent = `add ${room.timeBonusSeconds} seconds to your next turn`;
   online.timerEndsAt = room.turn?.deadline == null ? null : now() + room.turn.deadline - room.serverTime;
   online.rematchReady = Boolean(room.rematchPlayerIds?.includes(online.playerId));
   online.roomCode = room.code || online.roomCode;
@@ -2203,7 +2204,7 @@ function drawBlockSymbol(effect, [bottomRight, bottomLeft, topLeft, topRight]) {
   ctx.transform((topRight[0] - topLeft[0]) / 100, (topRight[1] - topLeft[1]) / 100,
     (bottomLeft[0] - topLeft[0]) / 100, (bottomLeft[1] - topLeft[1]) / 100, x, y);
   if (effect === 'time') {
-    ctx.scale(3.5, 3.5);
+    ctx.scale(3.05, 3.05);
     ctx.translate(-12, -12);
     ctx.strokeStyle = '#39271c';
     ctx.lineWidth = 1.75;
@@ -2212,7 +2213,7 @@ function drawBlockSymbol(effect, [bottomRight, bottomLeft, topLeft, topRight]) {
     ctx.stroke(stopwatchPlusPath);
   } else {
     ctx.fillStyle = '#39271c';
-    ctx.font = '800 65px system-ui';
+    ctx.font = '800 54px system-ui';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(blockSymbols[effect], 0, 2, 88);

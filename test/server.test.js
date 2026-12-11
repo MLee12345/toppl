@@ -232,6 +232,53 @@ test('special blocks apply to the room order and refresh the clock for a double 
   assert.equal(room.turn.deadline - time, 35_000);
   await move(guest, 0);
   assert.equal(room.turn.deadline - time, 30_000);
+
+  // Both stopwatch blocks earned in one turn grant a single five-second bonus.
+  const timeBlocks = Object.keys(room.specialBlocks).filter(id => room.specialBlocks[id] === 'time').map(Number);
+  await move(host, blockId('double'));
+  await move(other, timeBlocks[0]);
+  await move(other, timeBlocks[1]);
+  await move(guest, 0);
+  await move(host, 0);
+  assert.equal(room.turnPlayerId, third.data.playerId);
+  assert.equal(room.turn.deadline - time, 35_000);
+});
+
+test('the stopwatch credits the extractor when another player places the block', async t => {
+  const time = 1000;
+  const f = await fixture(t, { now: () => time });
+  const third = await f.post(`/api/rooms/${f.host.data.roomCode}/join`, { name: 'Sam' });
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  const other = await f.connect(third);
+  host.sendMessage({ type: 'state.update', action: 'init', state: { phase: 'pull', moves: 0 } });
+  await guest.next('state.update');
+  host.sendMessage({ type: 'settings.update', settings: { turnSeconds: 30, specialBlocks: true } });
+  const initial = (await host.next('settings.update')).room;
+  const timerBlock = Number(Object.keys(initial.specialBlocks).find(id => initial.specialBlocks[id] === 'time'));
+  host.sendMessage({ type: 'state.update', action: 'extract', turnNumber: initial.turn.number, state: { phase: 'carry', held: { id: timerBlock }, moves: 0 } });
+  assert.equal((await guest.next('state.update')).state.held.id, timerBlock);
+  host.close();
+
+  const takeover = (await guest.next('turn.update')).room;
+  assert.equal(takeover.turnPlayerId, f.guest.data.playerId);
+  guest.sendMessage({ type: 'state.update', action: 'move', turnNumber: takeover.turn.number, state: { phase: 'pull', held: null, moves: 1 } });
+  guest.sendMessage({ type: 'turn.advance', turnNumber: takeover.turn.number });
+  const next = (await guest.next('turn.update')).room;
+  assert.equal(next.turnPlayerId, third.data.playerId);
+  assert.equal(next.turn.deadline - time, 30_000);
+
+  const reconnectedHost = await f.connect(f.host);
+  other.sendMessage({ type: 'state.update', action: 'move', turnNumber: next.turn.number, state: { phase: 'pull', moves: 2 } });
+  other.sendMessage({ type: 'turn.advance', turnNumber: next.turn.number });
+  const bonusTurn = (await reconnectedHost.next('turn.update')).room;
+  assert.equal(bonusTurn.turnPlayerId, f.host.data.playerId);
+  assert.equal(bonusTurn.turn.deadline - time, 35_000);
+  reconnectedHost.sendMessage({ type: 'state.update', action: 'move', turnNumber: bonusTurn.turn.number, state: { phase: 'pull', moves: 3 } });
+  reconnectedHost.sendMessage({ type: 'turn.advance', turnNumber: bonusTurn.turn.number });
+  const placerTurn = (await reconnectedHost.next('turn.update')).room;
+  assert.equal(placerTurn.turnPlayerId, f.guest.data.playerId);
+  assert.equal(placerTurn.turn.deadline - time, 30_000);
 });
 
 test('broadcasts reset and returns turn to the host', async t => {
