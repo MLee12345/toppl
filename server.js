@@ -9,6 +9,10 @@ const directory = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ALPHABET = '0123456789';
 const ACTIONS = new Set(['pull', 'place', 'drop', 'reset', 'init', 'update', 'extract', 'dock', 'move', 'fall']);
 const TOUCH_ACTIONS = new Set(['pull', 'extract', 'move']);
+const MOVE_ACTIONS = new Set(['place', 'drop', 'move']);
+// Two of each type, spread across the initially pullable layers.
+const SPECIAL_BLOCKS = { 1: 'double', 5: 'skip', 8: 'reverse', 11: 'time', 14: 'double', 17: 'skip', 20: 'reverse', 24: 'time' };
+const TIME_BONUS_SECONDS = 10;
 
 export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.now, staticDir = path.join(directory, 'public'), publicOrigin = process.env.PUBLIC_ORIGIN, allowedOrigins = process.env.ALLOWED_ORIGINS || '*' } = {}) {
   const app = express();
@@ -42,10 +46,116 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     return value;
   }
   const sessionFrom = (req) => /(?:^|;\s*)topplSession=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
-  const publicRoom = (room) => ({ code: room.code, createdAt: room.createdAt, updatedAt: room.updatedAt, version: room.version, hostId: room.hostId, turnPlayerId: room.turnPlayerId, players: room.players.map(({ sessionKey, ...player }) => player), state: room.state, chat: room.chat.slice(-50), rematchPlayerIds: [...(room.rematchPlayerIds || [])] });
+  const publicRoom = (room) => ({
+    code: room.code, createdAt: room.createdAt, updatedAt: room.updatedAt, version: room.version,
+    hostId: room.hostId, settingsPlayerId: room.settingsPlayerId, turnPlayerId: room.turnPlayerId,
+    players: room.players.map(({ sessionKey, ...player }) => player),
+    state: room.state, chat: room.chat.slice(-50), rematchPlayerIds: [...room.rematchPlayerIds],
+    settings: room.settings, specialBlocks: room.settings.specialBlocks ? SPECIAL_BLOCKS : {}, timeBonusSeconds: TIME_BONUS_SECONDS,
+    serverTime: now(), turn: { number: room.turnNumber, deadline: room.deadline, pullsRemaining: room.pullsRemaining }
+  });
   const send = (ws, data) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
   const broadcast = (room, data) => { for (const ws of peers.get(room.code) ?? []) send(ws, data); };
   const touch = (room) => { room.updatedAt = now(); };
+
+  function announceTurn(room) {
+    broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
+  }
+
+  function clockAvailable(room) {
+    return room.settings.turnSeconds > 0 && room.state && !['fall', 'end'].includes(room.state.phase) &&
+      room.players.filter(player => player.connected).length >= 2 &&
+      room.players.some(player => player.id === room.turnPlayerId && player.connected);
+  }
+
+  function stopClock(room) {
+    clearTimeout(room.clock);
+    room.clock = null;
+    room.deadline = null;
+  }
+
+  function updateClock(room, restart = false) {
+    if (!clockAvailable(room)) { stopClock(room); return; }
+    if (room.clock && !restart) return;
+    stopClock(room);
+    const duration = (room.settings.turnSeconds + room.bonusSeconds) * 1000;
+    room.deadline = now() + duration;
+    const checkDeadline = () => {
+      if (!rooms.has(room.code) || expireTurn(room)) return;
+      room.clock = setTimeout(checkDeadline, Math.max(1, room.deadline - now()));
+      room.clock.unref();
+    };
+    room.clock = setTimeout(checkDeadline, duration);
+    room.clock.unref();
+  }
+
+  function expireTurn(room) {
+    if (room.deadline === null || now() < room.deadline) return false;
+    if (room.canAdvance) {
+      advanceTurn(room, 'move');
+    } else {
+      room.state = { ...room.state, phase: 'end', timedOutPlayerId: room.turnPlayerId };
+      room.version++;
+      room.turnNumber++;
+      stopClock(room);
+      announceTurn(room);
+    }
+    return true;
+  }
+
+  function nextConnectedPlayer(room) {
+    const { players, direction } = room;
+    const current = players.findIndex(player => player.id === room.turnPlayerId);
+    // A skipped player may be the only connected seat. A second circuit
+    // gives them the following turn after their skip has been consumed.
+    for (let offset = 1; offset <= players.length * 2; offset++) {
+      const player = players[(current + direction * offset % players.length + players.length) % players.length];
+      if (player.connected && !room.skippedPlayers.delete(player.id)) return player.id;
+    }
+    return room.turnPlayerId;
+  }
+
+  function advanceTurn(room, reason) {
+    if (reason === 'move') applySpecialBlock(room, room.turnPlayerId, room.completedBlockId);
+    if (reason === 'move' && room.pullsRemaining > 1) {
+      room.pullsRemaining--;
+      room.bonusSeconds = 0;
+    } else {
+      room.turnPlayerId = nextConnectedPlayer(room);
+      room.pullsRemaining = room.nextTurnDouble ? 2 : 1;
+      room.bonusSeconds = room.nextBonusSeconds;
+      room.nextTurnDouble = false;
+      room.nextBonusSeconds = 0;
+    }
+    room.canAdvance = false;
+    room.completedBlockId = null;
+    room.turnNumber++;
+    updateClock(room, true);
+    announceTurn(room);
+  }
+
+  function applySpecialBlock(room, playerId, blockId) {
+    if (!room.settings.specialBlocks || !Number.isInteger(blockId)) return;
+    switch (SPECIAL_BLOCKS[blockId]) {
+      case 'double': room.nextTurnDouble = true; break;
+      case 'skip': room.skippedPlayers.add(playerId); break;
+      case 'reverse': room.direction *= -1; break;
+      case 'time': if (room.settings.turnSeconds) room.nextBonusSeconds += TIME_BONUS_SECONDS; break;
+    }
+  }
+
+  function resetTurn(room, playerId) {
+    room.settingsPlayerId = playerId;
+    room.turnPlayerId = playerId;
+    room.turnNumber++;
+    room.direction = 1;
+    room.pullsRemaining = 1;
+    room.nextTurnDouble = false;
+    room.skippedPlayers.clear();
+    room.bonusSeconds = 0;
+    room.nextBonusSeconds = 0;
+    updateClock(room, true);
+  }
   function code() {
     let result;
     do { result = [...randomBytes(4)].map((v) => CODE_ALPHABET[v % CODE_ALPHABET.length]).join(''); } while (rooms.has(result));
@@ -81,10 +191,17 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
   });
   app.post('/api/rooms', (req, res) => {
     if (rooms.size >= 1000) return res.status(503).json({ message: 'Room limit reached. Try later.' });
-    const room = { code: code(), createdAt: now(), updatedAt: now(), version: 0, hostId: '', turnPlayerId: '', players: [], state: null, canAdvance: false, chat: [], rematchPlayerIds: new Set() };
+    const room = {
+      code: code(), createdAt: now(), updatedAt: now(), version: 0, hostId: '', settingsPlayerId: '', turnPlayerId: '',
+      players: [], state: null, canAdvance: false, chat: [], rematchPlayerIds: new Set(),
+      settings: { turnSeconds: 0, specialBlocks: false }, deadline: null, clock: null,
+      turnNumber: 0, direction: 1, pullsRemaining: 1,
+      nextTurnDouble: false, skippedPlayers: new Set(), bonusSeconds: 0, nextBonusSeconds: 0
+    };
     if (typeof req.body?.name !== 'string' || !req.body.name.trim()) return res.status(400).json({ message: 'Enter a name before creating a room.' });
     const player = addPlayer(room, req.body.name, session(req, res));
     room.hostId = player.id;
+    room.settingsPlayerId = player.id;
     room.turnPlayerId = player.id;
     rooms.set(room.code, room);
     res.status(201).json({ roomCode: room.code, playerId: player.id, sessionToken: player.sessionKey, room: publicRoom(room) });
@@ -145,12 +262,13 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     let reassignedTurn = false;
     if (room.state?.phase !== 'end' && !room.players.some((candidate) => candidate.id === room.turnPlayerId && candidate.connected)) {
       room.turnPlayerId = player.id;
-      room.canAdvance = false;
+      room.turnNumber++;
       reassignedTurn = true;
     }
+    updateClock(room);
     send(ws, { type: 'room.joined', playerId: player.id, room: publicRoom(room) });
     broadcast(room, { type: 'room.presence', room: publicRoom(room) });
-    if (reassignedTurn) broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
+    if (reassignedTurn) announceTurn(room);
     ws.on('pong', () => { ws.alive = true; player.lastSeenAt = now(); });
     ws.on('error', () => ws.close());
     ws.on('message', (raw) => {
@@ -159,6 +277,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
         if (!message || typeof message !== 'object' || Array.isArray(message)) throw new Error('Invalid message.');
         player.lastSeenAt = now();
         touch(room);
+        const expired = expireTurn(room);
         if (message.type === 'ping') { send(ws, { type: 'pong' }); return; }
         if (message.type === 'chat.message') {
           if (typeof message.text !== 'string' || !message.text.trim()) throw new Error('Chat messages cannot be empty.');
@@ -168,18 +287,36 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
           broadcast(room, { type: 'chat.message', message: chatMessage });
           return;
         }
+        if (message.type === 'settings.update') {
+          if (player.id !== room.settingsPlayerId) throw new Error('Only the player who started this game can change settings.');
+          const { turnSeconds, specialBlocks } = message.settings || {};
+          if (!Number.isInteger(turnSeconds) || turnSeconds < 0 || turnSeconds > 600 || typeof specialBlocks !== 'boolean') {
+            throw new Error('Choose a whole number of seconds between 1 and 600, or turn the timer off.');
+          }
+          const restartClock = turnSeconds !== room.settings.turnSeconds || (!specialBlocks && room.bonusSeconds > 0);
+          if (!specialBlocks) {
+            room.direction = 1;
+            room.pullsRemaining = 1;
+            room.nextTurnDouble = false;
+            room.skippedPlayers.clear();
+          }
+          if (!specialBlocks || !turnSeconds) room.bonusSeconds = room.nextBonusSeconds = 0;
+          room.settings = { turnSeconds, specialBlocks };
+          updateClock(room, restartClock);
+          broadcast(room, { type: 'settings.update', room: publicRoom(room) });
+          return;
+        }
+        // A delayed packet from an expired or completed pull cannot modify
+        // the next pull, even when the same player still owns the turn.
+        if ((message.type === 'state.update' || message.type === 'turn.advance') &&
+            (expired || (message.turnNumber !== undefined && message.turnNumber !== room.turnNumber))) return;
         const rematch = message.type === 'game.rematch';
         const reset = message.type === 'game.reset' || message.action === 'reset';
+        if (!rematch && !reset && room.state?.timedOutPlayerId) return;
         if (!rematch && (reset ? player.id !== room.hostId : player.id !== room.turnPlayerId)) throw new Error(reset ? 'Only the room host can restart.' : 'It is not your turn.');
         if (message.type === 'turn.advance') {
           if (!room.canAdvance) throw new Error('Complete a place or drop before advancing the turn.');
-          const index = room.players.findIndex((p) => p.id === player.id);
-          for (let offset = 1; offset <= room.players.length; offset++) {
-            const next = room.players[(index + offset) % room.players.length];
-            if (next?.connected) { room.turnPlayerId = next.id; break; }
-          }
-          room.canAdvance = false;
-          broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
+          advanceTurn(room, 'move');
           return;
         }
         if (message.type !== 'state.update' && message.type !== 'game.reset' && !rematch) throw new Error('Unknown message type.');
@@ -195,6 +332,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
         // so a collapse during a pull/carry is attributed before placement,
         // while the server prevents a stale client snapshot from overwriting it.
         let nextState = message.state;
+        delete nextState.timedOutPlayerId;
         if (message.type === 'state.update' && TOUCH_ACTIONS.has(message.action) && nextState.lastMovePlayerId) {
           nextState = { ...nextState, lastMovePlayerId: player.id };
         } else if (message.type === 'state.update' && room.state?.lastMovePlayerId) {
@@ -202,39 +340,38 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
           // the player who caused the instability.
           nextState = { ...nextState, lastMovePlayerId: room.state.lastMovePlayerId };
         }
+        room.canAdvance = !reset && !rematch && MOVE_ACTIONS.has(message.action);
+        room.completedBlockId = room.canAdvance ? room.state?.held?.id : null;
         room.state = nextState;
         room.version++;
-        room.canAdvance = !reset && !rematch && ['place', 'drop', 'move'].includes(message.action);
         if (reset) {
-          room.turnPlayerId = room.hostId;
+          resetTurn(room, room.hostId);
           broadcast(room, { type: 'game.reset', version: room.version, state: room.state, room: publicRoom(room) });
-          broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
+          announceTurn(room);
         } else if (rematch) {
           room.rematchPlayerIds.clear();
-          room.turnPlayerId = player.id;
+          resetTurn(room, player.id);
           broadcast(room, { type: 'game.rematch', version: room.version, playerId: player.id, state: room.state, room: publicRoom(room) });
-          broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
-        } else broadcast(room, { type: 'state.update', version: room.version, playerId: player.id, action: message.action, state: room.state });
+          announceTurn(room);
+        } else {
+          const deadline = room.deadline;
+          updateClock(room);
+          broadcast(room, { type: 'state.update', version: room.version, playerId: player.id, action: message.action, state: room.state });
+          if (deadline !== room.deadline) broadcast(room, { type: 'room.presence', room: publicRoom(room) });
+        }
       } catch (error) { send(ws, { type: 'room.error', message: error instanceof Error ? error.message : 'Invalid message.' }); }
     });
     ws.on('close', () => {
       sockets.delete(ws);
+      if (rooms.has(room.code)) expireTurn(room);
       player.connected = [...sockets].some((other) => other.playerId === player.id && other.readyState === WebSocket.OPEN);
       player.lastSeenAt = now();
       if (rooms.has(room.code)) {
         touch(room);
         if (!player.connected && room.turnPlayerId === player.id && room.state?.phase !== 'end') {
-          const index = room.players.findIndex((candidate) => candidate.id === player.id);
-          for (let offset = 1; offset <= room.players.length; offset++) {
-            const next = room.players[(index + offset) % room.players.length];
-            if (next?.connected) {
-              room.turnPlayerId = next.id;
-              room.canAdvance = false;
-              break;
-            }
-          }
-          broadcast(room, { type: 'turn.update', turnPlayerId: room.turnPlayerId, room: publicRoom(room) });
-        }
+          if (room.canAdvance) advanceTurn(room, 'move');
+          if (room.turnPlayerId === player.id) advanceTurn(room, 'disconnect');
+        } else updateClock(room);
         broadcast(room, { type: 'room.presence', room: publicRoom(room) });
       }
       if (!sockets.size) peers.delete(room.code);
@@ -243,6 +380,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
   function cleanup() {
     for (const room of rooms.values()) {
       if (now() - room.updatedAt < roomTtlMs) continue;
+      stopClock(room);
       rooms.delete(room.code);
       for (const ws of peers.get(room.code) ?? []) ws.close(1001, 'Room expired');
       peers.delete(room.code);
@@ -257,6 +395,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
   async function close() {
     clearInterval(cleanupTimer);
     clearInterval(heartbeat);
+    for (const room of rooms.values()) stopClock(room);
     for (const ws of wss.clients) ws.terminate();
     await new Promise((resolve) => wss.close(resolve));
     if (server.listening) await new Promise((resolve) => server.close(resolve));

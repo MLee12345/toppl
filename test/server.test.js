@@ -53,6 +53,7 @@ test('creates short rooms without accounts and stores names only in public room 
   assert.equal(room.players.length, 2);
   assert.equal(room.players[1].number, 2);
   assert.equal(room.turnPlayerId, f.host.data.playerId);
+  assert.equal(room.settingsPlayerId, f.host.data.playerId);
   assert.equal(room.players[0].sessionKey, undefined);
   const blank = await f.post('/api/rooms');
   assert.equal(blank.status, 400);
@@ -113,6 +114,117 @@ test('cannot advance a turn without placing or dropping', async t => {
   host.sendMessage({ type: 'turn.advance' });
   assert.match((await host.next('room.error')).message, /Complete a place or drop/);
   assert.equal(f.rooms.get(f.host.data.roomCode).turnPlayerId, f.host.data.playerId);
+});
+
+test('only the starter of the current game can change settings, even during another player’s turn', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  const settings = { turnSeconds: 25, specialBlocks: true };
+  guest.sendMessage({ type: 'settings.update', settings });
+  assert.match((await guest.next('room.error')).message, /Only the player who started this game/);
+  host.sendMessage({ type: 'settings.update', settings: { ...settings, turnSeconds: 601 } });
+  await host.next('room.error');
+  host.sendMessage({ type: 'state.update', action: 'drop', state: { phase: 'pull', moves: 1 } });
+  host.sendMessage({ type: 'turn.advance' });
+  await guest.next('turn.update');
+  host.sendMessage({ type: 'settings.update', settings });
+  const [{ room }] = await Promise.all([guest.next('settings.update'), host.next('settings.update')]);
+  assert.deepEqual(room.settings, settings);
+  assert.equal(room.turnPlayerId, f.guest.data.playerId);
+  assert.ok(room.turn.deadline > room.serverTime);
+
+  guest.sendMessage({ type: 'state.update', action: 'fall', state: { phase: 'end' } });
+  guest.sendMessage({ type: 'game.rematch', state: { phase: 'pull', moves: 0 } });
+  const rematch = await host.next('game.rematch');
+  assert.equal(rematch.room.settingsPlayerId, f.guest.data.playerId);
+  assert.deepEqual(rematch.room.settings, settings);
+  host.sendMessage({ type: 'game.rematch', state: { phase: 'pull', moves: 0 } });
+  assert.match((await host.next('room.error')).message, /rematch is not ready/);
+  host.sendMessage({ type: 'settings.update', settings: { turnSeconds: 0, specialBlocks: false } });
+  assert.match((await host.next('room.error')).message, /Only the player who started this game/);
+  guest.sendMessage({ type: 'settings.update', settings: { turnSeconds: 0, specialBlocks: false } });
+  const updated = (await host.next('settings.update')).room;
+  assert.deepEqual(updated.settings, { turnSeconds: 0, specialBlocks: false });
+  assert.equal(updated.settingsPlayerId, f.guest.data.playerId);
+});
+
+test('an expired turn ends the game even if the player is carrying a block', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  host.sendMessage({ type: 'state.update', action: 'init', state: { phase: 'pull', moves: 0 } });
+  host.sendMessage({ type: 'settings.update', settings: { turnSeconds: 1, specialBlocks: true } });
+  const initial = (await host.next('settings.update')).room;
+  host.sendMessage({ type: 'state.update', action: 'extract', turnNumber: initial.turn.number, state: { phase: 'carry', held: { id: 1 }, moves: 0 } });
+  const { room } = await guest.next('turn.update');
+  assert.equal(room.state.phase, 'end');
+  assert.equal(room.state.timedOutPlayerId, f.host.data.playerId);
+  assert.equal(room.state.held.id, 1);
+  assert.equal(room.turn.deadline, null);
+  assert.deepEqual((await host.next('turn.update')).room.state, room.state);
+  host.sendMessage({ type: 'state.update', action: 'move', turnNumber: initial.turn.number, state: { phase: 'pull', moves: 1 } });
+  host.sendMessage({ type: 'ping' });
+  await host.next('pong');
+  const publicState = await (await fetch(`${f.base}/api/rooms/${f.host.data.roomCode}`)).json();
+  assert.deepEqual(publicState.state, room.state);
+
+  const nextState = { phase: 'pull', moves: 0 };
+  guest.sendMessage({ type: 'game.rematch', state: nextState });
+  const rematch = (await host.next('game.rematch')).room;
+  assert.deepEqual(rematch.state, nextState);
+  assert.deepEqual(rematch.settings, room.settings);
+  assert.equal(rematch.turnPlayerId, f.guest.data.playerId);
+  assert.ok(rematch.turn.deadline > rematch.serverTime);
+});
+
+test('special blocks apply to the room order and refresh the clock for a double pull', async t => {
+  let time = 1000;
+  const f = await fixture(t, { now: () => time });
+  const third = await f.post(`/api/rooms/${f.host.data.roomCode}/join`, { name: 'Sam' });
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  const other = await f.connect(third);
+  host.sendMessage({ type: 'state.update', action: 'init', state: { phase: 'pull', moves: 0 } });
+  host.sendMessage({ type: 'settings.update', settings: { turnSeconds: 30, specialBlocks: true } });
+  let room = (await host.next('settings.update')).room;
+  const blockId = effect => Number(Object.keys(room.specialBlocks).find(id => room.specialBlocks[id] === effect));
+  let moves = 0;
+  async function move(ws, id) {
+    time += 1000;
+    const turnNumber = room.turn.number;
+    ws.sendMessage({ type: 'state.update', action: 'extract', turnNumber, state: { phase: 'carry', held: { id }, moves } });
+    ws.sendMessage({ type: 'state.update', action: 'move', turnNumber, state: { phase: 'pull', held: null, moves: ++moves } });
+    ws.sendMessage({ type: 'turn.advance', turnNumber });
+    const turns = await Promise.all([host.next('turn.update'), guest.next('turn.update'), other.next('turn.update')]);
+    assert.ok(turns.every(turn => turn.room.turn.number === turnNumber + 1));
+    room = turns[0].room;
+  }
+
+  await move(host, blockId('double'));
+  assert.equal(room.turnPlayerId, f.guest.data.playerId);
+  assert.equal(room.turn.pullsRemaining, 2);
+  const oldTurn = room.turn.number;
+  const firstDeadline = room.turn.deadline;
+  await move(guest, blockId('time'));
+  assert.equal(room.turnPlayerId, f.guest.data.playerId);
+  assert.equal(room.turn.pullsRemaining, 1);
+  assert.ok(room.turn.deadline > firstDeadline);
+  assert.equal(room.turn.deadline - time, 30_000);
+  guest.sendMessage({ type: 'state.update', action: 'pull', turnNumber: oldTurn, state: { phase: 'pull', moves: 99 } });
+  guest.sendMessage({ type: 'ping' });
+  await guest.next('pong');
+  assert.equal(f.rooms.get(f.host.data.roomCode).state.moves, 2);
+  await move(guest, blockId('skip'));
+  assert.equal(room.turnPlayerId, third.data.playerId);
+  assert.equal(room.turn.deadline - time, 40_000);
+  await move(other, blockId('reverse'));
+  // The reversed order reaches the guest first, then consumes their skip.
+  assert.equal(room.turnPlayerId, f.host.data.playerId);
+  await move(host, 0);
+  assert.equal(room.turnPlayerId, third.data.playerId);
+  await move(other, 0);
+  assert.equal(room.turnPlayerId, f.guest.data.playerId);
 });
 
 test('broadcasts reset and returns turn to the host', async t => {

@@ -89,7 +89,7 @@
   .daily-mode small { color: var(--muted); font-size: 10px; font-weight: 500; }
   .restart { background: transparent; }
   .arena { display: flex; flex-direction: column; min-width: 0; min-height: 100svh; overflow: hidden; container-type: inline-size; }
-  .stage { position: relative; flex: 1; min-height: min(330px, 65svh); isolation: isolate; overflow: hidden; background: #e8e8de; }
+  .stage { position: relative; flex: 1; min-height: min(330px, 65svh); isolation: isolate; overflow: hidden; background: #f6f5f0; }
   #tower { position: absolute; inset: 0; display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
   #tower:active { cursor: grabbing; }
   #tower:focus, #tower:focus-visible { outline: 0; }
@@ -104,6 +104,16 @@
   .view-actions .icon-button { width: 32px; min-height: 32px; background: #f5f4ec; }
   .view-actions .icon-button:hover { background: #fff; }
   .view-actions .icon { width: 15px; height: 15px; }
+  .room-tools { display: flex; align-items: center; gap: 5px; }
+  .room-timer { display: flex; gap: 6px; align-items: center; min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; background: #f5f4ec; font-size: 12px; }
+  .room-timer strong { min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
+  .room-timer[data-low="true"] strong { color: #a53c31; }
+  .block-guide { position: relative; }
+  .block-guide .icon-button { font-size: 15px; font-weight: 750; }
+  .block-guide-tip { position: absolute; z-index: 1; top: 100%; right: 0; width: min(226px, calc(100vw - 24px)); padding-top: 5px; }
+  .block-guide-tip dl { display: grid; grid-template-columns: 34px 1fr; align-items: start; gap: 9px 8px; margin: 0; padding: 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); box-shadow: 0 5px 16px #25252019; font-size: 12px; line-height: 1.35; }
+  .block-guide-tip dt { text-align: center; color: var(--green); font-weight: 800; }
+  .block-guide-tip dd { margin: 0; }
   #center:focus-visible { outline: 0; }
   .orbit-hint { display: none; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -173,8 +183,10 @@
   .room-code-line { display: flex; align-items: center; gap: 7px; }
   .room-code-line strong { color: var(--ink); font-size: 28px; font-weight: 800; letter-spacing: .16em; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .room-code-actions { display: flex; gap: 5px; }
-  .copy-code, .share-code { display: inline-grid; place-items: center; min-width: 32px; min-height: 32px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--muted); font-size: 15px; line-height: 1; }
-  .copy-code:hover, .share-code:hover { background: #ebe9df; }
+  .room-code-actions button { display: inline-grid; place-items: center; min-width: 32px; min-height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--muted); }
+  .room-code-actions button:hover { background: #ebe9df; }
+  #share-room { min-width: 36px; }
+  #open-room-settings { min-width: 33px; }
   .room-rail h3 { margin: 0 0 8px; }
   .room-players { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
   .room-player { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 9px 10px; border: 1px solid #e1ded3; border-radius: 8px; background: #f3f1e9; color: #2f5135; font-size: 13px; font-weight: 700; }
@@ -217,6 +229,15 @@
   .player-number { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 650; }
   .player-number input { width: 92px; min-height: 36px; border: 1px solid var(--line); border-radius: 5px; padding: 0 8px; background: var(--paper); color: var(--ink); font: inherit; }
   .player-setup .primary { justify-self: end; }
+  .room-settings-form { display: grid; gap: 14px; }
+  .room-settings-form .dialog-actions { margin-top: 0; }
+  .room-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; font-size: 14px; font-weight: 650; }
+  .room-settings-row input[role="switch"] { appearance: none; width: 36px; height: 22px; margin: 0; padding: 2px; border: 1px solid #8e8a7e; border-radius: 15px; background: #e8e5db; cursor: pointer; }
+  .room-settings-row input[role="switch"]::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: #777367; }
+  .room-settings-row input[role="switch"]:checked { border-color: var(--green); background: var(--green); }
+  .room-settings-row input[role="switch"]:checked::before { transform: translateX(14px); background: var(--paper); }
+  .room-settings-row input[type="text"] { width: 78px; min-height: 36px; border: 1px solid var(--line); border-radius: 5px; padding: 0 8px; background: var(--paper); color: var(--ink); font: inherit; }
+  #room-settings-error { color: #a53c31; }
   @container (max-width: 440px) {
     .modes { gap: 11px; }
     .mode { font-size: 12px; }
@@ -328,6 +349,13 @@
             <button class="icon-button" id="center" type="button" aria-label="Center view" title="Center view"><canvas class="icon" data-icon="center" aria-hidden="true"></canvas></button>
             <button class="icon-button restart" id="restart" type="button" aria-label="Restart game" title="Restart game"><canvas class="icon" data-icon="restart" aria-hidden="true"></canvas></button>
           </div>
+          <div class="room-tools">
+            <div class="room-timer" id="room-timer" role="timer" aria-label="Turn time left" hidden><span>Time left</span><strong id="room-time-left"></strong></div>
+            <div class="block-guide" id="block-guide" hidden>
+              <button class="icon-button" id="block-guide-button" type="button" aria-label="Special block guide" aria-controls="block-guide-tip" aria-expanded="false">?</button>
+              <div class="block-guide-tip" id="block-guide-tip" hidden><dl id="block-guide-list"></dl></div>
+            </div>
+          </div>
         </div>
       </div>
       <span class="orbit-hint" id="orbit-hint" aria-hidden="true">Drag empty space to orbit</span>
@@ -383,7 +411,7 @@
   <aside class="room-rail" id="room-rail" aria-label="Room details" hidden>
     <div class="room-code-block">
       <span class="room-code-label">Room code</span>
-      <div class="room-code-line"><strong id="room-code-value">----</strong><span class="room-code-actions"><button class="copy-code" id="copy-room-code" type="button" aria-label="Copy room code" title="Copy room code">⧉</button><button class="share-code" id="share-room" type="button" aria-label="Share room" title="Share room">↗</button></span></div>
+      <div class="room-code-line"><strong id="room-code-value">----</strong><span class="room-code-actions"><button id="copy-room-code" type="button" aria-label="Copy room code" title="Copy room code"><canvas class="icon" data-icon="copy" aria-hidden="true"></canvas></button><button id="share-room" type="button" aria-label="Share room" title="Share room"><canvas class="icon" data-icon="share" aria-hidden="true"></canvas></button><button id="open-room-settings" type="button" aria-label="Room settings" title="Room settings" hidden><canvas class="icon" data-icon="settings" aria-hidden="true"></canvas></button></span></div>
     </div>
     <div>
       <h3>Players</h3>
@@ -405,6 +433,16 @@
     <div id="dialog-copy"></div>
     <div class="dialog-actions" id="dialog-actions"></div>
   </div>
+</dialog>
+<dialog id="room-settings" aria-labelledby="room-settings-title">
+  <div class="dialog-head"><h2 id="room-settings-title">Room settings</h2><button class="icon-button" id="close-room-settings" type="button" aria-label="Close room settings"><canvas class="icon" data-icon="close" aria-hidden="true"></canvas></button></div>
+  <form class="room-settings-form" id="room-settings-form">
+    <label class="room-settings-row">turn time limit on<input id="turn-timer-enabled" type="checkbox" role="switch"></label>
+    <label class="room-settings-row" id="turn-seconds-row" hidden>Seconds per turn<input id="turn-seconds" type="text" inputmode="numeric" maxlength="3" value="30" autocomplete="off" required></label>
+    <label class="room-settings-row">add special blocks<input id="special-blocks-enabled" type="checkbox" role="switch"></label>
+    <p id="room-settings-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button class="primary" type="submit">Save settings</button></div>
+  </form>
 </dialog>
 <script src="multiplayer.js"></script>
 <script>
@@ -465,6 +503,11 @@ const paths = {
   minus: 'M5 12H19',
   plus: 'M5 12H19 M12 5V19',
   center: 'M8 3H3V8 M16 3H21V8 M21 16V21H16 M8 21H3V16 M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
+  copy: 'M8 7V3H20V17H16 M4 7H16V21H4Z',
+  share: 'M8.5 8.5H7A3 3 0 0 0 4 11.5V18A3 3 0 0 0 7 21H17A3 3 0 0 0 20 18V11.5A3 3 0 0 0 17 8.5H15.5 M12 12.5V1.5 M8.5 5 12 1.5 15.5 5',
+  check: 'M5 12 10 17 19 8',
+  attention: 'M12 5V14 M12 18H12.1',
+  settings: 'M10 3H14L14.6 5.4L16 6.2L18.4 5.5L20.4 9L18.6 10.7V13.3L20.4 15L18.4 18.5L16 17.8L14.6 18.6L14 21H10L9.4 18.6L8 17.8L5.6 18.5L3.6 15L5.4 13.3V10.7L3.6 9L5.6 5.5L8 6.2L9.4 5.4Z M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
   close: 'M5 5 19 19 M19 5 5 19',
   play: 'M8 5 19 12 8 19Z',
   pause: 'M8 5V19 M16 5V19'
@@ -484,22 +527,19 @@ function paintIcon(icon) {
 document.querySelectorAll('canvas[data-icon]').forEach(paintIcon);
 
 const storeKey = 'toppl-progress-v1';
-// Use the shared public Node backend for hosted pages. Local file pages keep
-// their documented loopback fallback; deployments can override this with the
-// `backend` query parameter or TOPPL_BACKEND_URL.
+// Static pages and local HTML files use the shared server. A page served by
+// the local Node process uses its own origin, unless explicitly overridden.
 const publicBackend = 'https://toppl-server.onrender.com';
 const isLocalServer = ['localhost', '127.0.0.1', '::1'].includes(location.hostname);
-const defaultBackend = location.protocol === 'file:' ? 'http://127.0.0.1:8787' : isLocalServer ? '' : publicBackend;
-const requestedBackend = (new URLSearchParams(location.search).get('backend') || window.TOPPL_BACKEND_URL || defaultBackend).replace(/\/$/, '');
-let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5, onlineName: '', onlinePlayerId: '', onlineRoomCode: '', onlineBackend: '' };
+const defaultBackend = isLocalServer ? '' : publicBackend;
+const backendOrigin = new URLSearchParams(location.search).get('backend') || window.TOPPL_BACKEND_URL || defaultBackend;
+let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5, onlineName: '', onlinePlayerId: '', onlineRoomCode: '' };
 try {
   const saved = JSON.parse(localStorage.getItem(storeKey));
   if (saved) Object.assign(progress, saved);
 } catch {
   // Play still works when browser storage is unavailable.
 }
-const savedBackend = progress.onlineBackend && progress.onlineBackend !== location.origin ? progress.onlineBackend : '';
-const backendOrigin = (requestedBackend || savedBackend || defaultBackend).replace(/\/$/, '');
 const multiplayer = new window.TopplMultiplayer({ backendUrl: backendOrigin });
 function persist() {
   try { localStorage.setItem(storeKey, JSON.stringify(progress)); } catch {}
@@ -586,7 +626,9 @@ let drawables = [], canvasPointer = null, activePointers = new Map(), pinchSpan 
 let audio, pulling = null, lastCountdown = null, lastPullSampleAt = 0;
 let dialogFocus = null, lastDailySave = 0;
 let dailyRecording = null, playback = null, recordingDatabase;
-let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, awaitingTurn: false, rematchReady: false, turnAdvanceTimer: null, scene: null, previousScene: null, sceneReceivedAt: 0, pendingStateAt: 0 };
+let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, awaitingTurn: false, rematchReady: false, turnAdvanceTimer: null, scene: null, previousScene: null, sceneReceivedAt: 0, pendingStateAt: 0, timerEndsAt: null };
+const blockSymbols = { double: '×2', skip: '⊘', reverse: '⇄' };
+let blockGuidePinned = false;
 
 function moveCount(moves) {
   return `${moves} ${moves === 1 ? 'move' : 'moves'}`;
@@ -625,8 +667,6 @@ function normalizeOnlineServer(value) {
 function configureOnlineServer(value) {
   const backend = normalizeOnlineServer(value);
   multiplayer.setBackendUrl(backend);
-  progress.onlineBackend = backend;
-  persist();
 }
 
 function escapeHtml(value) {
@@ -647,12 +687,62 @@ function currentTurnPlayer() {
   return online.room?.players?.find(player => player.id === online.room.turnPlayerId) || null;
 }
 
-function onlineIsHost() {
-  return !onlineActive() || !online.room?.hostId || online.room.hostId === online.playerId;
-}
-
 function onlineCanControl() {
   return !onlineActive() || (onlineConnected() && online.room.turnPlayerId === online.playerId && !online.applyingRemote && !online.awaitingTurn);
+}
+
+function blockSymbol(effect) {
+  if (effect === 'time') return `+${online.room.timeBonusSeconds}`;
+  return blockSymbols[effect];
+}
+
+function showBlockGuide(open) {
+  const tip = byId('block-guide-tip');
+  if (open && tip.hidden) {
+    const descriptions = {
+      double: 'The next player pulls twice, with a fresh timer for the second pull.',
+      skip: 'Skip your own next turn.',
+      reverse: 'Reverse the turn order.',
+      time: `Add ${online.room.timeBonusSeconds} seconds to the next turn when the timer is on.`
+    };
+    byId('block-guide-list').replaceChildren(...Object.entries(descriptions).flatMap(([effect, description]) => {
+      const symbol = document.createElement('dt');
+      symbol.textContent = blockSymbol(effect);
+      const label = document.createElement('dd');
+      label.textContent = description;
+      return [symbol, label];
+    }));
+  }
+  tip.hidden = !open;
+  byId('block-guide-button').setAttribute('aria-expanded', String(open));
+}
+
+function closeBlockGuide() {
+  blockGuidePinned = false;
+  showBlockGuide(false);
+}
+
+function syncRoomTools() {
+  const room = onlineActive() ? online.room : null;
+  const playing = room && !['fall', 'end'].includes(game.phase);
+  byId('open-room-settings').hidden = !room || !multiplayer.canManageSettings;
+  byId('room-timer').hidden = !playing || !room.settings?.turnSeconds;
+  const guide = byId('block-guide');
+  guide.hidden = !playing || !room.settings?.specialBlocks;
+  if (guide.hidden) closeBlockGuide();
+  renderOnlineTimer();
+}
+
+function renderOnlineTimer() {
+  const timer = byId('room-timer');
+  if (timer.hidden) return;
+  const seconds = online.timerEndsAt === null ? null : Math.max(0, Math.ceil((online.timerEndsAt - now()) / 1000));
+  const display = seconds === null ? '—' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const value = byId('room-time-left');
+  if (value.textContent !== display) {
+    value.textContent = display;
+    timer.dataset.low = String(seconds !== null && seconds <= 5);
+  }
 }
 
 function onlineSnapshot() {
@@ -685,11 +775,10 @@ function sendOnline(type, payload = {}) {
 }
 
 function pushOnlineState(action = 'update', options = {}) {
-  if (!onlineConnected() || online.applyingRemote || (!options.reset && !onlineCanControl())) return;
+  if (!onlineCanControl() || !onlineConnected()) return;
   const state = onlineSnapshot();
   if (!state) return;
   online.scene = state.scene;
-  if (options.reset) { sendOnline('game.reset', { state }); return; }
   if (sendOnline('state.update', { state, action }) && options.advance) {
     online.awaitingTurn = true;
     clearTimeout(online.turnAdvanceTimer);
@@ -715,6 +804,7 @@ function leaveOnline() {
   online.scene = null;
   online.previousScene = null;
   online.awaitingTurn = false;
+  online.timerEndsAt = null;
   clearTimeout(online.turnAdvanceTimer);
   online.connecting = false;
   layout.classList.remove('chat-open');
@@ -737,7 +827,10 @@ function renderRoomChat() {
   const banner = byId('turn-banner');
   banner.dataset.yourTurn = String(yourTurn);
   byId('turn-banner-title').textContent = turn ? (yourTurn ? 'Your turn' : `${turn.name}'s turn`) : 'Waiting for turn';
-  byId('turn-banner-detail').textContent = yourTurn ? 'Pull a block below the top three layers.' : 'Plan your next move.';
+  const pulls = room.turn?.pullsRemaining || 1;
+  byId('turn-banner-detail').textContent = pulls > 1
+    ? (yourTurn ? 'Pull and place two blocks.' : `${turn?.name} must pull and place two blocks.`)
+    : yourTurn ? 'Pull a block below the top three layers.' : 'Plan your next move.';
   const players = byId('room-players');
   players.replaceChildren(...(room.players || []).map(player => {
     const item = document.createElement('li');
@@ -783,6 +876,7 @@ function applyOnlineRoom(room) {
     return false;
   }
   online.room = room;
+  online.timerEndsAt = room.turn?.deadline == null ? null : now() + room.turn.deadline - room.serverTime;
   online.rematchReady = Boolean(room.rematchPlayerIds?.includes(online.playerId));
   online.roomCode = room.code || online.roomCode;
   persist();
@@ -794,6 +888,7 @@ function applyOnlineRoom(room) {
 
 function applyOnlineState(state) {
   if (!state?.tower || !onlineActive()) return;
+  const justTimedOut = Boolean(state.timedOutPlayerId && !game.timedOutPlayerId);
   online.applyingRemote = true;
   try {
   const restored = copyGameState(state);
@@ -833,7 +928,10 @@ function applyOnlineState(state) {
     online.applyingRemote = false;
   }
   syncUI();
-  if (game.phase === 'end') showEnd(false);
+  if (game.phase === 'end') {
+    byId('room-settings').close();
+    showEnd(justTimedOut);
+  }
 }
 
 function handleOnlineMessage(message) {
@@ -846,13 +944,13 @@ function handleOnlineMessage(message) {
     online.connecting = false;
     applyOnlineRoom(message.room);
     if (message.room?.state) applyOnlineState(message.room.state);
-    else if (message.room?.hostId === online.playerId) pushOnlineState('init');
+    else if (message.room?.turnPlayerId === online.playerId) pushOnlineState('init');
   } else if (message.type === 'turn.update') {
     online.awaitingTurn = false;
     clearTimeout(online.turnAdvanceTimer);
     applyOnlineRoom(message.room);
     applyOnlineState(message.room?.state);
-  } else if (message.type === 'room.presence') {
+  } else if (message.type === 'room.presence' || message.type === 'settings.update') {
     applyOnlineRoom(message.room);
   } else if (message.type === 'rematch.update') {
     applyOnlineRoom(message.room);
@@ -882,7 +980,7 @@ function handleOnlineMessage(message) {
     }
   }
 }
-for (const type of ['room.joined', 'room.presence', 'turn.update', 'state.update', 'game.reset', 'game.rematch', 'rematch.update', 'room.error', 'chat.message']) {
+for (const type of ['room.joined', 'room.presence', 'turn.update', 'settings.update', 'state.update', 'game.reset', 'game.rematch', 'rematch.update', 'room.error', 'chat.message']) {
   multiplayer.addEventListener(type, event => handleOnlineMessage(event.detail));
 }
 for (const type of ['connection.closed', 'connection.error']) {
@@ -1296,9 +1394,11 @@ function syncUI() {
   const { mode, phase } = game;
   document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
   updateDailyTab();
-  const restartDisabled = (mode === 'daily' && game.started) || (mode === 'online' && !onlineIsHost());
-  byId('restart').disabled = restartDisabled;
-  byId('restart').title = mode === 'daily' && game.started ? 'Daily Tower allows one attempt' : mode === 'online' && !onlineIsHost() ? 'Only the room host can restart' : 'Restart game';
+  const restart = byId('restart');
+  restart.hidden = mode === 'online';
+  restart.disabled = mode === 'daily' && game.started;
+  restart.title = restart.disabled ? 'Daily Tower allows one attempt' : 'Restart game';
+  syncRoomTools();
   byId('end-screen').hidden = true;
   layout.classList.remove('game-ended');
   byId('replay-controls').hidden = true;
@@ -2083,6 +2183,7 @@ function drawBlock(block) {
   const wood = woodTones[(block.grain ?? block.id) % woodTones.length];
   const up = upInBlock(block);
   const activeShade = block.gripped || block.preview ? .885 : 1;
+  const effect = onlineActive() && online.room?.specialBlocks?.[block.id];
   for (const surface of blockMesh.surfaces) {
     const vertices = surface.indices.map(index => points[index]);
     if (turn(...vertices) <= .035) continue;
@@ -2093,10 +2194,24 @@ function drawBlock(block) {
       const fill = woodFill(wood, surface, up, activeShade);
       polygon(vertices, fill, fill, .58);
       drawGrain(block, vertices, surface.kind);
+      if (effect && surface.kind === 'end') drawBlockSymbol(blockSymbol(effect), vertices);
       visible.push(vertices);
     }
   }
   if (!block.ghost) drawables.push({ block, faces: visible });
+}
+
+function drawBlockSymbol(symbol, [bottomRight, bottomLeft, topLeft, topRight]) {
+  const [x, y] = interpolate(topLeft, bottomRight, .5);
+  ctx.save();
+  ctx.transform((topRight[0] - topLeft[0]) / 100, (topRight[1] - topLeft[1]) / 100,
+    (bottomLeft[0] - topLeft[0]) / 100, (bottomLeft[1] - topLeft[1]) / 100, x, y);
+  ctx.fillStyle = '#39271c';
+  ctx.font = '800 65px system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(symbol, 0, 2, 88);
+  ctx.restore();
 }
 
 function resize() {
@@ -2495,6 +2610,7 @@ function collapse(time, balance, blocks) {
     checkpointRecording(true);
   }
   persist();
+  pushOnlineState('fall');
 }
 
 function fallFrame(time) {
@@ -2527,16 +2643,17 @@ function showEnd(focus) {
   const { mode, moves } = game;
   layout.classList.add('game-ended');
   const result = byId('online-result');
-  const collapsePlayer = mode === 'online'
-    ? online.room?.players?.find(player => player.id === game.lastMovePlayerId)
+  const timedOut = mode === 'online' && Boolean(game.timedOutPlayerId);
+  const losingPlayer = mode === 'online'
+    ? online.room?.players?.find(player => player.id === (game.timedOutPlayerId || game.lastMovePlayerId))
     : null;
-  const collapseIsYou = Boolean(collapsePlayer && collapsePlayer.id === online.playerId);
-  const collapseLabel = collapseIsYou ? 'You' : collapsePlayer?.name || 'The player who last touched the tower';
+  const youLost = Boolean(losingPlayer && losingPlayer.id === online.playerId);
+  const loserName = youLost ? 'You' : losingPlayer?.name || 'The active player';
   byId('end-title').textContent = mode === 'daily' ? `Daily result: ${moveCount(moves)}` : mode === 'online'
-    ? collapsePlayer ? (collapseIsYou ? 'You lost' : 'You won!') : 'Tower down!'
+    ? losingPlayer ? (youLost ? 'You lost' : 'You won!') : 'Tower down!'
     : 'Tower down!';
   byId('end-detail').textContent = mode === 'daily' ? 'Today’s attempt is complete.' : mode === 'online'
-    ? `${collapseLabel} toppled the tower.`
+    ? (timedOut ? `${loserName} ran out of time.` : `${losingPlayer ? loserName : 'The player who last touched the tower'} toppled the tower.`)
     : `${game.tower.length} layers · ${moves} successful ${moves === 1 ? 'move' : 'moves'}.`;
   result.hidden = mode !== 'online';
   if (mode === 'online') {
@@ -2721,7 +2838,8 @@ function tick(time) {
     return;
   }
   let blocks = [];
-  if (onlineActive() && !onlineCanControl()) {
+  renderOnlineTimer();
+  if (onlineActive() && (!onlineCanControl() || game.timedOutPlayerId)) {
     const remote = remoteSceneAt(time);
     drawFrame(remote?.blocks || collectBlocks(time), dt, remote);
     requestAnimationFrame(tick);
@@ -3066,7 +3184,6 @@ function resetGame() {
   const mode = game.mode;
   start(mode, game.players);
   requestAnimationFrame(() => centerView());
-  if (mode === 'online') { online.awaitingTurn = false; pushOnlineState('reset', { reset: true }); }
 }
 
 function rematchOnline() {
@@ -3078,7 +3195,7 @@ function rematchOnline() {
   const nextTower = resetTower(towerSeed);
   const nextState = {
     ...copyGameState(game), mode: 'online', players: online.room?.players?.length || 1, date: day(), towerSeed, tower: nextTower, moves: 0,
-    score: 0, player: 1, moveCounts: {}, lastMovePlayerId: '', phase: 'pull', started: false,
+    score: 0, player: 1, moveCounts: {}, lastMovePlayerId: '', timedOutPlayerId: null, phase: 'pull', started: false,
     held: null, placement: null, carry: null, pullState: null,
     physics: { joints: [], tension: 0, imbalance: 0, swayX: 0, swayZ: 0, swayVX: 0, swayVZ: 0, falling: [], fallElapsed: 0, dropMotion: null, docking: null },
     scene: { layers: nextTower.length, loose: false, blocks: towerBlocks(nextTower) }
@@ -3119,14 +3236,24 @@ byId('chat-form').addEventListener('submit', event => {
   if (!onlineConnected()) { byId('chat-status').textContent = 'Chat is reconnecting…'; return; }
   if (sendOnline('chat.message', { text })) { input.value = ''; byId('chat-status').textContent = ''; }
 });
+const roomActionFeedbackTimers = new WeakMap();
+function showRoomActionFeedback(button, feedback, originalIcon) {
+  const icon = button.querySelector('canvas');
+  clearTimeout(roomActionFeedbackTimers.get(button));
+  icon.dataset.icon = feedback;
+  paintIcon(icon);
+  roomActionFeedbackTimers.set(button, setTimeout(() => {
+    icon.dataset.icon = originalIcon;
+    paintIcon(icon);
+  }, 1200));
+}
+
 byId('copy-room-code').addEventListener('click', async event => {
   const button = event.currentTarget;
   const code = online.room?.code;
   if (!code) return;
   try {
     await navigator.clipboard.writeText(code);
-    button.textContent = '✓';
-    setTimeout(() => { button.textContent = '⧉'; }, 1200);
   } catch {
     const fallback = document.createElement('textarea');
     fallback.value = code;
@@ -3136,38 +3263,92 @@ byId('copy-room-code').addEventListener('click', async event => {
     fallback.select();
     try { document.execCommand('copy'); } catch {}
     fallback.remove();
-    button.textContent = '✓';
-    setTimeout(() => { button.textContent = '⧉'; }, 1200);
   }
+  showRoomActionFeedback(button, 'check', 'copy');
 });
 byId('share-room').addEventListener('click', async event => {
   const button = event.currentTarget;
   const code = online.room?.code;
   if (!code) return;
-  const invite = new URL(location.href);
+  const invite = new URL(location.protocol === 'file:' ? multiplayer.backendUrl : location.href);
   invite.searchParams.set('room', code);
   const shareData = { title: 'Join my Toppl room', text: `Join my Toppl room with code ${code}.`, url: invite.href };
+  let feedback = 'check';
   try {
     if (navigator.share) await navigator.share(shareData);
     else await navigator.clipboard.writeText(invite.href);
-    button.textContent = '✓';
-    setTimeout(() => { button.textContent = '↗'; }, 1200);
   } catch (caught) {
     if (caught?.name === 'AbortError') return;
-    button.textContent = '!';
-    setTimeout(() => { button.textContent = '↗'; }, 1200);
+    feedback = 'attention';
   }
+  showRoomActionFeedback(button, feedback, 'share');
+});
+const roomSettings = byId('room-settings');
+const enableTimer = byId('turn-timer-enabled');
+const turnSecondsField = byId('turn-seconds');
+const enableSpecialBlocks = byId('special-blocks-enabled');
+const roomSettingsError = byId('room-settings-error');
+function syncTurnTimeField() {
+  byId('turn-seconds-row').hidden = !enableTimer.checked;
+  turnSecondsField.disabled = !enableTimer.checked;
+  roomSettingsError.hidden = true;
+}
+byId('open-room-settings').addEventListener('click', () => {
+  const settings = online.room?.settings;
+  if (!multiplayer.canManageSettings || !settings) return;
+  enableTimer.checked = settings.turnSeconds > 0;
+  if (settings.turnSeconds) turnSecondsField.value = settings.turnSeconds;
+  enableSpecialBlocks.checked = settings.specialBlocks;
+  syncTurnTimeField();
+  roomSettings.showModal();
+});
+byId('close-room-settings').addEventListener('click', () => roomSettings.close());
+enableTimer.addEventListener('change', syncTurnTimeField);
+turnSecondsField.addEventListener('input', () => { roomSettingsError.hidden = true; });
+byId('room-settings-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const turnSeconds = enableTimer.checked ? Number(turnSecondsField.value.trim()) : 0;
+  if (enableTimer.checked && (!/^\d{1,3}$/.test(turnSecondsField.value.trim()) || turnSeconds < 1 || turnSeconds > 600)) {
+    roomSettingsError.textContent = 'Enter a whole number from 1 to 600.';
+    roomSettingsError.hidden = false;
+    turnSecondsField.focus();
+    return;
+  }
+  if (sendOnline('settings.update', { settings: { turnSeconds, specialBlocks: enableSpecialBlocks.checked } })) {
+    roomSettings.close();
+  } else {
+    roomSettingsError.textContent = 'Wait for the room to reconnect, then try again.';
+    roomSettingsError.hidden = false;
+  }
+});
+const blockGuide = byId('block-guide');
+const guideButton = byId('block-guide-button');
+blockGuide.addEventListener('pointerenter', event => {
+  if (event.pointerType === 'mouse') showBlockGuide(true);
+});
+blockGuide.addEventListener('pointerleave', () => {
+  if (!blockGuidePinned && !guideButton.matches(':focus-visible')) showBlockGuide(false);
+});
+guideButton.addEventListener('focus', () => {
+  if (guideButton.matches(':focus-visible')) showBlockGuide(true);
+});
+guideButton.addEventListener('blur', () => {
+  if (!blockGuidePinned && !blockGuide.matches(':hover')) showBlockGuide(false);
+});
+guideButton.addEventListener('click', () => {
+  blockGuidePinned = !blockGuidePinned;
+  showBlockGuide(blockGuidePinned);
+});
+document.addEventListener('pointerdown', event => {
+  if (!blockGuide.contains(event.target) && !byId('block-guide-tip').hidden) closeBlockGuide();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !byId('block-guide-tip').hidden) closeBlockGuide();
 });
 byId('help').addEventListener('click', () => openDialog('How to play',
   '<ol><li><strong>Pull.</strong> Tap a block below the locked top three layers. Drag along its length to slide it out.</li><li><strong>Place.</strong> Drag the extracted block up to the top and let the game turn it. Drag it into position, let go, then click the block to drop it. The game lines up the blocks automatically.</li><li><strong>Keep going.</strong> The turn advances once the block lands. The tower keeps wobbling and can still fall.</li></ol><p>Drag empty space to orbit. While carrying or placing, you can also drag the stack to orbit. Use the zoom controls or pinch to zoom. With the arena focused, use Enter to act, the arrow keys to pan or place, and N to nudge a gripped block.</p>'));
 byId('restart').addEventListener('click', () => {
-  if ((game.mode === 'daily' && game.started) || (game.mode === 'online' && !onlineIsHost())) return;
-  // Online rooms use the host permission already enforced by the server;
-  // avoid covering the live multiplayer view with a restart dialog.
-  if (game.mode === 'online') {
-    resetGame();
-    return;
-  }
+  if (onlineActive() || (game.mode === 'daily' && game.started)) return;
   openDialog('Restart game', '<p>Start over with a fresh tower and reset this run.</p>',
     [{ label: 'Keep playing', run: () => {} }, { label: 'Restart', primary: true, run: resetGame }]);
 });

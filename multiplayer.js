@@ -14,6 +14,10 @@ window.TopplMultiplayer = class TopplMultiplayer extends EventTarget {
     this.heartbeat = null;
   }
   get canInteract() { return this.socket?.readyState === WebSocket.OPEN && this.room?.turnPlayerId === this.playerId; }
+  get canManageSettings() {
+    const owner = this.room?.settingsPlayerId ?? this.room?.hostId;
+    return Boolean(this.room?.settings && owner === this.playerId);
+  }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
   setBackendUrl(backendUrl = '') {
     const next = backendUrl.replace(/\/$/, '');
@@ -103,9 +107,13 @@ window.TopplMultiplayer = class TopplMultiplayer extends EventTarget {
   }
   send(message) {
     const mayReset = message.type === 'game.reset' && this.room?.hostId === this.playerId && this.socket?.readyState === WebSocket.OPEN;
+    const mayChangeSettings = message.type === 'settings.update' && this.canManageSettings && this.socket?.readyState === WebSocket.OPEN;
     const mayChat = message.type === 'chat.message' && this.socket?.readyState === WebSocket.OPEN && this.room;
     const mayRematch = message.type === 'game.rematch' && this.socket?.readyState === WebSocket.OPEN && this.room;
-    if (!this.canInteract && !mayReset && !mayChat && !mayRematch) throw new Error('Wait for your turn and a live connection.');
+    if (!this.canInteract && !mayReset && !mayChangeSettings && !mayChat && !mayRematch) throw new Error('Wait for your turn and a live connection.');
+    if (message.type === 'state.update' || message.type === 'turn.advance') {
+      message = { ...message, turnNumber: this.room?.turn?.number };
+    }
     this.socket.send(JSON.stringify(message));
   }
   update(state, action) { this.send({ type: 'state.update', state, action }); }
