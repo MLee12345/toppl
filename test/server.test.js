@@ -186,8 +186,12 @@ test('special blocks apply to the room order and refresh the clock for a double 
   const guest = await f.connect(f.guest);
   const other = await f.connect(third);
   host.sendMessage({ type: 'state.update', action: 'init', state: { phase: 'pull', moves: 0 } });
+  host.sendMessage({ type: 'settings.update', settings: { turnSeconds: 0, specialBlocks: true } });
+  const untimed = (await host.next('settings.update')).room;
+  assert.deepEqual(new Set(Object.values(untimed.specialBlocks)), new Set(['double', 'skip', 'reverse']));
   host.sendMessage({ type: 'settings.update', settings: { turnSeconds: 30, specialBlocks: true } });
   let room = (await host.next('settings.update')).room;
+  assert.equal(room.timeBonusSeconds, 5);
   const blockId = effect => Number(Object.keys(room.specialBlocks).find(id => room.specialBlocks[id] === effect));
   let moves = 0;
   async function move(ws, id) {
@@ -217,7 +221,7 @@ test('special blocks apply to the room order and refresh the clock for a double 
   assert.equal(f.rooms.get(f.host.data.roomCode).state.moves, 2);
   await move(guest, blockId('skip'));
   assert.equal(room.turnPlayerId, third.data.playerId);
-  assert.equal(room.turn.deadline - time, 40_000);
+  assert.equal(room.turn.deadline - time, 30_000);
   await move(other, blockId('reverse'));
   // The reversed order reaches the guest first, then consumes their skip.
   assert.equal(room.turnPlayerId, f.host.data.playerId);
@@ -225,6 +229,9 @@ test('special blocks apply to the room order and refresh the clock for a double 
   assert.equal(room.turnPlayerId, third.data.playerId);
   await move(other, 0);
   assert.equal(room.turnPlayerId, f.guest.data.playerId);
+  assert.equal(room.turn.deadline - time, 35_000);
+  await move(guest, 0);
+  assert.equal(room.turn.deadline - time, 30_000);
 });
 
 test('broadcasts reset and returns turn to the host', async t => {

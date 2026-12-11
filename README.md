@@ -22,12 +22,12 @@ Special blocks have matching symbols on both ends. Hover over **?** below the vi
 
 | Symbol | Effect |
 | --- | --- |
-| ×2 | The next player pulls and places two blocks. Their timer resets after the first block lands. |
-| ⊘ | The player who placed the block skips their next turn. |
+| ×2 | The next player pulls two blocks. Their timer resets after the first block lands. |
+| ⊘ | Skip your next turn. |
 | ⇄ | Reverse the turn order. |
-| +10 | Add 10 seconds to the first pull of the next turn when the timer is enabled. |
+| + stopwatch | Add 5 seconds to your next turn. |
 
-**Play again** keeps the room settings and starts a fresh game.
+The stopwatch appears on blocks and in the guide when the turn timer is enabled. **Play again** keeps the room settings and starts a fresh game.
 
 ## Reconnecting
 

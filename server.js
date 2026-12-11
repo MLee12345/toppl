@@ -12,7 +12,8 @@ const TOUCH_ACTIONS = new Set(['pull', 'extract', 'move']);
 const MOVE_ACTIONS = new Set(['place', 'drop', 'move']);
 // Two of each type, spread across the initially pullable layers.
 const SPECIAL_BLOCKS = { 1: 'double', 5: 'skip', 8: 'reverse', 11: 'time', 14: 'double', 17: 'skip', 20: 'reverse', 24: 'time' };
-const TIME_BONUS_SECONDS = 10;
+const UNTIMED_SPECIAL_BLOCKS = Object.fromEntries(Object.entries(SPECIAL_BLOCKS).filter(([, effect]) => effect !== 'time'));
+const TIME_BONUS_SECONDS = 5;
 
 export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.now, staticDir = path.join(directory, 'public'), publicOrigin = process.env.PUBLIC_ORIGIN, allowedOrigins = process.env.ALLOWED_ORIGINS || '*' } = {}) {
   const app = express();
@@ -51,7 +52,9 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     hostId: room.hostId, settingsPlayerId: room.settingsPlayerId, turnPlayerId: room.turnPlayerId,
     players: room.players.map(({ sessionKey, ...player }) => player),
     state: room.state, chat: room.chat.slice(-50), rematchPlayerIds: [...room.rematchPlayerIds],
-    settings: room.settings, specialBlocks: room.settings.specialBlocks ? SPECIAL_BLOCKS : {}, timeBonusSeconds: TIME_BONUS_SECONDS,
+    settings: room.settings,
+    specialBlocks: room.settings.specialBlocks ? (room.settings.turnSeconds ? SPECIAL_BLOCKS : UNTIMED_SPECIAL_BLOCKS) : {},
+    timeBonusSeconds: TIME_BONUS_SECONDS,
     serverTime: now(), turn: { number: room.turnNumber, deadline: room.deadline, pullsRemaining: room.pullsRemaining }
   });
   const send = (ws, data) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
@@ -115,17 +118,21 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     return room.turnPlayerId;
   }
 
+  function assignTurn(room, playerId) {
+    room.turnPlayerId = playerId;
+    room.bonusSeconds = room.pendingTimeBonuses.get(playerId) || 0;
+    room.pendingTimeBonuses.delete(playerId);
+  }
+
   function advanceTurn(room, reason) {
     if (reason === 'move') applySpecialBlock(room, room.turnPlayerId, room.completedBlockId);
     if (reason === 'move' && room.pullsRemaining > 1) {
       room.pullsRemaining--;
       room.bonusSeconds = 0;
     } else {
-      room.turnPlayerId = nextConnectedPlayer(room);
+      assignTurn(room, nextConnectedPlayer(room));
       room.pullsRemaining = room.nextTurnDouble ? 2 : 1;
-      room.bonusSeconds = room.nextBonusSeconds;
       room.nextTurnDouble = false;
-      room.nextBonusSeconds = 0;
     }
     room.canAdvance = false;
     room.completedBlockId = null;
@@ -140,7 +147,12 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
       case 'double': room.nextTurnDouble = true; break;
       case 'skip': room.skippedPlayers.add(playerId); break;
       case 'reverse': room.direction *= -1; break;
-      case 'time': if (room.settings.turnSeconds) room.nextBonusSeconds += TIME_BONUS_SECONDS; break;
+      case 'time':
+        if (room.settings.turnSeconds) {
+          const earned = room.pendingTimeBonuses.get(playerId) || 0;
+          room.pendingTimeBonuses.set(playerId, earned + TIME_BONUS_SECONDS);
+        }
+        break;
     }
   }
 
@@ -153,7 +165,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     room.nextTurnDouble = false;
     room.skippedPlayers.clear();
     room.bonusSeconds = 0;
-    room.nextBonusSeconds = 0;
+    room.pendingTimeBonuses.clear();
     updateClock(room, true);
   }
   function code() {
@@ -196,7 +208,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
       players: [], state: null, canAdvance: false, chat: [], rematchPlayerIds: new Set(),
       settings: { turnSeconds: 0, specialBlocks: false }, deadline: null, clock: null,
       turnNumber: 0, direction: 1, pullsRemaining: 1,
-      nextTurnDouble: false, skippedPlayers: new Set(), bonusSeconds: 0, nextBonusSeconds: 0
+      nextTurnDouble: false, skippedPlayers: new Set(), bonusSeconds: 0, pendingTimeBonuses: new Map()
     };
     if (typeof req.body?.name !== 'string' || !req.body.name.trim()) return res.status(400).json({ message: 'Enter a name before creating a room.' });
     const player = addPlayer(room, req.body.name, session(req, res));
@@ -261,7 +273,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     touch(room);
     let reassignedTurn = false;
     if (room.state?.phase !== 'end' && !room.players.some((candidate) => candidate.id === room.turnPlayerId && candidate.connected)) {
-      room.turnPlayerId = player.id;
+      assignTurn(room, player.id);
       room.turnNumber++;
       reassignedTurn = true;
     }
@@ -300,7 +312,10 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
             room.nextTurnDouble = false;
             room.skippedPlayers.clear();
           }
-          if (!specialBlocks || !turnSeconds) room.bonusSeconds = room.nextBonusSeconds = 0;
+          if (!specialBlocks || !turnSeconds) {
+            room.bonusSeconds = 0;
+            room.pendingTimeBonuses.clear();
+          }
           room.settings = { turnSeconds, specialBlocks };
           updateClock(room, restartClock);
           broadcast(room, { type: 'settings.update', room: publicRoom(room) });

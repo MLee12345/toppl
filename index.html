@@ -353,7 +353,15 @@
             <div class="room-timer" id="room-timer" role="timer" aria-label="Turn time left" hidden><span>Time left</span><strong id="room-time-left"></strong></div>
             <div class="block-guide" id="block-guide" hidden>
               <button class="icon-button" id="block-guide-button" type="button" aria-label="Special block guide" aria-controls="block-guide-tip" aria-expanded="false">?</button>
-              <div class="block-guide-tip" id="block-guide-tip" hidden><dl id="block-guide-list"></dl></div>
+              <div class="block-guide-tip" id="block-guide-tip" hidden>
+                <dl id="block-guide-list">
+                  <dt>×2</dt><dd>The next player pulls two blocks</dd>
+                  <dt>⊘</dt><dd>skip your next turn</dd>
+                  <dt>⇄</dt><dd>Reverse the turn order.</dd>
+                  <dt id="block-guide-time-symbol" hidden><canvas class="icon" data-icon="stopwatch-plus" aria-hidden="true"></canvas><span class="sr-only">Plus stopwatch</span></dt>
+                  <dd id="block-guide-time-description" hidden></dd>
+                </dl>
+              </div>
             </div>
           </div>
         </div>
@@ -508,6 +516,7 @@ const paths = {
   check: 'M5 12 10 17 19 8',
   attention: 'M12 5V14 M12 18H12.1',
   settings: 'M10 3H14L14.6 5.4L16 6.2L18.4 5.5L20.4 9L18.6 10.7V13.3L20.4 15L18.4 18.5L16 17.8L14.6 18.6L14 21H10L9.4 18.6L8 17.8L5.6 18.5L3.6 15L5.4 13.3V10.7L3.6 9L5.6 5.5L8 6.2L9.4 5.4Z M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',
+  'stopwatch-plus': 'M1.5 13.5H7.5 M4.5 10.5V16.5 M13 4H18 M15.5 4V7 M20 8.8L21.5 7.2 M22 13.5A6.5 6.5 0 1 1 9 13.5A6.5 6.5 0 1 1 22 13.5 M15.5 10V13.5L17.5 15.5',
   close: 'M5 5 19 19 M19 5 5 19',
   play: 'M8 5 19 12 8 19Z',
   pause: 'M8 5V19 M16 5V19'
@@ -628,6 +637,7 @@ let dialogFocus = null, lastDailySave = 0;
 let dailyRecording = null, playback = null, recordingDatabase;
 let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, awaitingTurn: false, rematchReady: false, turnAdvanceTimer: null, scene: null, previousScene: null, sceneReceivedAt: 0, pendingStateAt: 0, timerEndsAt: null };
 const blockSymbols = { double: '×2', skip: '⊘', reverse: '⇄' };
+const stopwatchPlusPath = new Path2D(paths['stopwatch-plus']);
 let blockGuidePinned = false;
 
 function moveCount(moves) {
@@ -691,29 +701,8 @@ function onlineCanControl() {
   return !onlineActive() || (onlineConnected() && online.room.turnPlayerId === online.playerId && !online.applyingRemote && !online.awaitingTurn);
 }
 
-function blockSymbol(effect) {
-  if (effect === 'time') return `+${online.room.timeBonusSeconds}`;
-  return blockSymbols[effect];
-}
-
 function showBlockGuide(open) {
-  const tip = byId('block-guide-tip');
-  if (open && tip.hidden) {
-    const descriptions = {
-      double: 'The next player pulls twice, with a fresh timer for the second pull.',
-      skip: 'Skip your own next turn.',
-      reverse: 'Reverse the turn order.',
-      time: `Add ${online.room.timeBonusSeconds} seconds to the next turn when the timer is on.`
-    };
-    byId('block-guide-list').replaceChildren(...Object.entries(descriptions).flatMap(([effect, description]) => {
-      const symbol = document.createElement('dt');
-      symbol.textContent = blockSymbol(effect);
-      const label = document.createElement('dd');
-      label.textContent = description;
-      return [symbol, label];
-    }));
-  }
-  tip.hidden = !open;
+  byId('block-guide-tip').hidden = !open;
   byId('block-guide-button').setAttribute('aria-expanded', String(open));
 }
 
@@ -876,6 +865,11 @@ function applyOnlineRoom(room) {
     return false;
   }
   online.room = room;
+  const hasTimer = room.settings?.turnSeconds > 0;
+  const timerBonus = byId('block-guide-time-description');
+  byId('block-guide-time-symbol').hidden = !hasTimer;
+  timerBonus.hidden = !hasTimer;
+  if (hasTimer) timerBonus.textContent = `Add ${room.timeBonusSeconds} seconds to your next turn.`;
   online.timerEndsAt = room.turn?.deadline == null ? null : now() + room.turn.deadline - room.serverTime;
   online.rematchReady = Boolean(room.rematchPlayerIds?.includes(online.playerId));
   online.roomCode = room.code || online.roomCode;
@@ -2194,23 +2188,35 @@ function drawBlock(block) {
       const fill = woodFill(wood, surface, up, activeShade);
       polygon(vertices, fill, fill, .58);
       drawGrain(block, vertices, surface.kind);
-      if (effect && surface.kind === 'end') drawBlockSymbol(blockSymbol(effect), vertices);
+      if (effect && surface.kind === 'end' && (effect !== 'time' || online.room.settings?.turnSeconds)) {
+        drawBlockSymbol(effect, vertices);
+      }
       visible.push(vertices);
     }
   }
   if (!block.ghost) drawables.push({ block, faces: visible });
 }
 
-function drawBlockSymbol(symbol, [bottomRight, bottomLeft, topLeft, topRight]) {
+function drawBlockSymbol(effect, [bottomRight, bottomLeft, topLeft, topRight]) {
   const [x, y] = interpolate(topLeft, bottomRight, .5);
   ctx.save();
   ctx.transform((topRight[0] - topLeft[0]) / 100, (topRight[1] - topLeft[1]) / 100,
     (bottomLeft[0] - topLeft[0]) / 100, (bottomLeft[1] - topLeft[1]) / 100, x, y);
-  ctx.fillStyle = '#39271c';
-  ctx.font = '800 65px system-ui';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(symbol, 0, 2, 88);
+  if (effect === 'time') {
+    ctx.scale(3.5, 3.5);
+    ctx.translate(-12, -12);
+    ctx.strokeStyle = '#39271c';
+    ctx.lineWidth = 1.75;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke(stopwatchPlusPath);
+  } else {
+    ctx.fillStyle = '#39271c';
+    ctx.font = '800 65px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(blockSymbols[effect], 0, 2, 88);
+  }
   ctx.restore();
 }
 
