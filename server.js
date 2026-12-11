@@ -1,6 +1,6 @@
 import express from 'express';
 import { createServer } from 'node:http';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -10,10 +10,29 @@ const CODE_ALPHABET = '0123456789';
 const ACTIONS = new Set(['pull', 'place', 'drop', 'reset', 'init', 'update', 'extract', 'dock', 'move', 'fall']);
 const TOUCH_ACTIONS = new Set(['pull', 'extract', 'move']);
 const MOVE_ACTIONS = new Set(['place', 'drop', 'move']);
-// Two of each type, spread across the initially pullable layers.
-const SPECIAL_BLOCKS = { 1: 'double', 5: 'skip', 8: 'reverse', 11: 'time', 14: 'double', 17: 'skip', 20: 'reverse', 24: 'time' };
-const UNTIMED_SPECIAL_BLOCKS = Object.fromEntries(Object.entries(SPECIAL_BLOCKS).filter(([, effect]) => effect !== 'time'));
+const SPECIAL_BLOCK_EFFECTS = ['double', 'double', 'skip', 'skip', 'reverse', 'reverse', 'time', 'time'];
+// The starting tower has twelve layers of three blocks, with the top three locked.
+const STARTING_PULLABLE_LAYERS = 9;
+const BLOCKS_PER_LAYER = 3;
 const TIME_BONUS_SECONDS = 5;
+
+function dealSpecialBlocks(previous = {}) {
+  const layers = Array.from({ length: STARTING_PULLABLE_LAYERS }, (_, layer) => layer);
+  const blocks = {};
+  for (const effect of SPECIAL_BLOCK_EFFECTS) {
+    const [layer] = layers.splice(randomInt(layers.length), 1);
+    const ids = Array.from({ length: BLOCKS_PER_LAYER }, (_, slot) => layer * BLOCKS_PER_LAYER + slot)
+      .filter(id => !Object.hasOwn(previous, id));
+    blocks[ids[randomInt(ids.length)]] = effect;
+  }
+  return blocks;
+}
+
+function visibleSpecialBlocks(room) {
+  if (!room.settings.specialBlocks) return {};
+  if (room.settings.turnSeconds) return room.specialBlocks;
+  return Object.fromEntries(Object.entries(room.specialBlocks).filter(([, effect]) => effect !== 'time'));
+}
 
 export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.now, staticDir = path.join(directory, 'public'), publicOrigin = process.env.PUBLIC_ORIGIN, allowedOrigins = process.env.ALLOWED_ORIGINS || '*' } = {}) {
   const app = express();
@@ -53,7 +72,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     players: room.players.map(({ sessionKey, ...player }) => player),
     state: room.state, chat: room.chat.slice(-50), rematchPlayerIds: [...room.rematchPlayerIds],
     settings: room.settings,
-    specialBlocks: room.settings.specialBlocks ? (room.settings.turnSeconds ? SPECIAL_BLOCKS : UNTIMED_SPECIAL_BLOCKS) : {},
+    specialBlocks: visibleSpecialBlocks(room),
     timeBonusSeconds: TIME_BONUS_SECONDS,
     serverTime: now(), turn: { number: room.turnNumber, deadline: room.deadline, pullsRemaining: room.pullsRemaining }
   });
@@ -142,7 +161,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
 
   function applySpecialBlock(room, playerId, blockId) {
     if (!room.settings.specialBlocks || !Number.isInteger(blockId)) return;
-    switch (SPECIAL_BLOCKS[blockId]) {
+    switch (room.specialBlocks[blockId]) {
       case 'double': room.nextTurnDouble = true; break;
       case 'skip': room.skippedPlayers.add(playerId); break;
       case 'reverse': room.direction *= -1; break;
@@ -153,6 +172,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
   }
 
   function resetTurn(room, playerId) {
+    room.specialBlocks = dealSpecialBlocks(room.specialBlocks);
     room.settingsPlayerId = playerId;
     room.turnPlayerId = playerId;
     room.turnNumber++;
@@ -202,7 +222,7 @@ export function createTopplServer({ roomTtlMs = 6 * 60 * 60 * 1000, now = Date.n
     const room = {
       code: code(), createdAt: now(), updatedAt: now(), version: 0, hostId: '', settingsPlayerId: '', turnPlayerId: '',
       players: [], state: null, canAdvance: false, chat: [], rematchPlayerIds: new Set(),
-      settings: { turnSeconds: 0, specialBlocks: false }, deadline: null, clock: null,
+      settings: { turnSeconds: 0, specialBlocks: false }, specialBlocks: dealSpecialBlocks(), deadline: null, clock: null,
       turnNumber: 0, direction: 1, pullsRemaining: 1,
       nextTurnDouble: false, skippedPlayers: new Set(), bonusSeconds: 0, pendingTimeBonuses: new Set()
     };

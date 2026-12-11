@@ -18,7 +18,7 @@ The active player can pull/place/drop; everyone else can orbit and zoom. A lande
 
 The player who creates the room or starts a rematch with **Play again** can open **Room settings** to the right of Share. Turn time and special blocks each start off in a new room. With a time limit enabled, the countdown appears below the view controls once two players are connected. It runs until the block lands. If time reaches zero first, the active player loses and the game ends for everyone.
 
-Special blocks have matching symbols on both ends. Hover over **?** below the view controls or tap it to see each effect. A special block takes effect after it lands.
+Special blocks have matching symbols on both ends. Each game, including a rematch, assigns the symbols to a random set of pullable blocks. Hover over **?** below the view controls or tap it to see each effect. A special block takes effect after it lands.
 
 | Symbol | Effect |
 | --- | --- |

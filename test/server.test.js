@@ -178,6 +178,45 @@ test('an expired turn ends the game even if the player is carrying a block', asy
   assert.ok(rematch.turn.deadline > rematch.serverTime);
 });
 
+test('room members see the same special blocks and rematches mark different blocks', async t => {
+  const f = await fixture(t);
+  const host = await f.connect(f.host);
+  const guest = await f.connect(f.guest);
+  const settings = { turnSeconds: 30, specialBlocks: true };
+
+  async function updateSettings(changes) {
+    host.sendMessage({ type: 'settings.update', settings: { ...settings, ...changes } });
+    const [hostView, guestView] = await Promise.all([host.next('settings.update'), guest.next('settings.update')]);
+    assert.deepEqual(hostView.room.specialBlocks, guestView.room.specialBlocks);
+    return hostView.room.specialBlocks;
+  }
+
+  function checkLayout(blocks) {
+    assert.deepEqual(Object.values(blocks).sort(), ['double', 'double', 'reverse', 'reverse', 'skip', 'skip', 'time', 'time']);
+    const ids = Object.keys(blocks).map(Number);
+    assert.ok(ids.every(id => id >= 0 && id < 27));
+    assert.equal(new Set(ids.map(id => Math.floor(id / 3))).size, 8);
+  }
+
+  const first = await updateSettings();
+  checkLayout(first);
+  const untimed = await updateSettings({ turnSeconds: 0 });
+  assert.deepEqual(untimed, Object.fromEntries(Object.entries(first).filter(([, effect]) => effect !== 'time')));
+  assert.deepEqual(await updateSettings({ specialBlocks: false }), {});
+  assert.deepEqual(await updateSettings(), first);
+
+  host.sendMessage({ type: 'state.update', action: 'fall', state: { phase: 'end' } });
+  await guest.next('state.update');
+  guest.sendMessage({ type: 'game.rematch', state: { phase: 'pull', moves: 0 } });
+  const [hostRematch, guestRematch] = await Promise.all([host.next('game.rematch'), guest.next('game.rematch')]);
+  const next = hostRematch.room.specialBlocks;
+  assert.deepEqual(next, guestRematch.room.specialBlocks);
+  checkLayout(next);
+  assert.ok(Object.keys(next).every(id => !Object.hasOwn(first, id)));
+  const response = await fetch(`${f.base}/api/rooms/${f.host.data.roomCode}`);
+  assert.deepEqual((await response.json()).specialBlocks, next);
+});
+
 test('special blocks apply to the room order and refresh the clock for a double pull', async t => {
   let time = 1000;
   const f = await fixture(t, { now: () => time });
@@ -193,6 +232,8 @@ test('special blocks apply to the room order and refresh the clock for a double 
   let room = (await host.next('settings.update')).room;
   assert.equal(room.timeBonusSeconds, 5);
   const blockId = effect => Number(Object.keys(room.specialBlocks).find(id => room.specialBlocks[id] === effect));
+  let regularId = 0;
+  while (Object.hasOwn(room.specialBlocks, regularId)) regularId++;
   let moves = 0;
   async function move(ws, id) {
     time += 1000;
@@ -225,12 +266,12 @@ test('special blocks apply to the room order and refresh the clock for a double 
   await move(other, blockId('reverse'));
   // The reversed order reaches the guest first, then consumes their skip.
   assert.equal(room.turnPlayerId, f.host.data.playerId);
-  await move(host, 0);
+  await move(host, regularId);
   assert.equal(room.turnPlayerId, third.data.playerId);
-  await move(other, 0);
+  await move(other, regularId);
   assert.equal(room.turnPlayerId, f.guest.data.playerId);
   assert.equal(room.turn.deadline - time, 35_000);
-  await move(guest, 0);
+  await move(guest, regularId);
   assert.equal(room.turn.deadline - time, 30_000);
 
   // Both stopwatch blocks earned in one turn grant a single five-second bonus.
@@ -238,8 +279,8 @@ test('special blocks apply to the room order and refresh the clock for a double 
   await move(host, blockId('double'));
   await move(other, timeBlocks[0]);
   await move(other, timeBlocks[1]);
-  await move(guest, 0);
-  await move(host, 0);
+  await move(guest, regularId);
+  await move(host, regularId);
   assert.equal(room.turnPlayerId, third.data.playerId);
   assert.equal(room.turn.deadline - time, 35_000);
 });

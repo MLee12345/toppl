@@ -967,7 +967,7 @@ function handleOnlineMessage(message) {
     }
     if (message.playerId !== online.playerId || message.type === 'game.reset' || message.type === 'game.rematch') {
       applyOnlineState(message.state);
-      if (message.type === 'game.rematch') byId('end-screen').hidden = true;
+      if (message.type === 'game.rematch' && message.playerId === online.playerId) canvas.focus({ preventScroll: true });
     }
   } else if (message.type === 'room.error') {
     online.awaitingTurn = false;
@@ -3217,15 +3217,8 @@ function rematchOnline() {
     scene: { layers: nextTower.length, loose: false, blocks: towerBlocks(nextTower) }
   };
   online.rematchReady = false;
-  if (!sendOnline('game.rematch', { state: nextState })) {
-    showEnd(false);
-    return;
-  }
-  // Start this browser immediately. The server broadcasts the same state to
-  // everyone else, and new players can join the room during the new game.
-  applyOnlineState(nextState);
-  showPlayInterface();
-  canvas.focus({ preventScroll: true });
+  if (sendOnline('game.rematch', { state: nextState })) byId('rematch').disabled = true;
+  else showEnd(false);
 }
 
 document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => switchMode(button.dataset.mode)));
@@ -3397,7 +3390,10 @@ byId('rematch').addEventListener('click', () => {
     showPlayInterface();
     switchMode('solo');
   }
-  else if (game.mode === 'online') rematchOnline();
+  else if (game.mode === 'online') {
+    rematchOnline();
+    return;
+  }
   else {
     showPlayInterface();
     start(game.mode, game.players);
