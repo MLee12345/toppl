@@ -228,6 +228,19 @@
   dialog li + li { margin-top: 6px; }
   .dialog-actions { flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
   .dialog-actions:not(:empty) { margin-top: 14px; }
+  .help-dialog { padding: 20px; }
+  .help-dialog .dialog-head { margin-bottom: 14px; }
+  .help-dialog #close-dialog { width: auto; min-width: 44px; padding-inline: 9px; }
+  .help-dialog #close-dialog .icon, dialog:not(.help-dialog) .skip-label { display: none; }
+  #tutorial-diagram { display: block; width: 100%; height: auto; max-height: 23svh; object-fit: contain; border-radius: 5px; background: #f0eee4; }
+  .tutorial-step { margin-top: 16px; }
+  .tutorial-step small { color: var(--green); font-size: 12px; font-weight: 700; }
+  .tutorial-step h3 { margin: 4px 0 6px; font-size: 22px; letter-spacing: -.03em; }
+  .tutorial-step p { font-size: 15px; }
+  .tutorial-step .keyboard-tip { margin-top: 8px; font-size: 13px; }
+  @media (prefers-reduced-motion: reduce) {
+    dialog.help-dialog[open], dialog.help-dialog.is-closing { animation: none; }
+  }
   .player-setup { display: grid; gap: 12px; }
   .player-number { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 650; }
   .player-number input { width: 92px; min-height: 36px; border: 1px solid var(--line); border-radius: 5px; padding: 0 8px; background: var(--paper); color: var(--ink); font: inherit; }
@@ -443,8 +456,21 @@
 
 <dialog id="dialog" aria-labelledby="dialog-title">
   <div class="dialog-card" id="dialog-card">
-    <div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon-button" id="close-dialog" type="button" aria-label="Close dialog"><canvas class="icon" data-icon="close" aria-hidden="true"></canvas></button></div>
+    <div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon-button" id="close-dialog" type="button" aria-label="Close dialog"><canvas class="icon" data-icon="close" aria-hidden="true"></canvas><span class="skip-label">Skip</span></button></div>
     <div id="dialog-copy"></div>
+    <div id="tutorial" hidden>
+      <canvas id="tutorial-diagram" width="720" height="308" aria-hidden="true"></canvas>
+      <div class="tutorial-step" aria-live="polite" aria-atomic="true">
+        <small id="tutorial-progress"></small>
+        <h3 id="tutorial-title"></h3>
+        <p id="tutorial-instruction"></p>
+        <p class="keyboard-tip"><strong>Keyboard</strong> · <span id="tutorial-keys"></span></p>
+      </div>
+      <div class="dialog-actions">
+        <button class="secondary" type="button" id="tutorial-back">Back</button>
+        <button class="primary" type="button" id="tutorial-next">Next</button>
+      </div>
+    </div>
     <div class="dialog-actions" id="dialog-actions"></div>
   </div>
 </dialog>
@@ -546,6 +572,7 @@ function paintIcon(icon) {
 document.querySelectorAll('canvas[data-icon]').forEach(paintIcon);
 
 const storeKey = 'toppl-progress-v1';
+const tutorialSeenKey = 'toppl-tutorial-seen';
 // Static pages and local HTML files use the shared server. A page served by
 // the local Node process uses its own origin, unless explicitly overridden.
 const publicBackend = 'https://toppl-server.onrender.com';
@@ -553,9 +580,11 @@ const isLocalServer = ['localhost', '127.0.0.1', '::1'].includes(location.hostna
 const defaultBackend = isLocalServer ? '' : publicBackend;
 const backendOrigin = new URLSearchParams(location.search).get('backend') || window.TOPPL_BACKEND_URL || defaultBackend;
 let progress = { best: 0, streak: 0, lastDay: '', muted: false, daily: null, resumeDaily: false, splitRatio: .5, onlineName: '', onlinePlayerId: '', onlineRoomCode: '' };
+let firstVisit = true;
 try {
-  const saved = JSON.parse(localStorage.getItem(storeKey));
-  if (saved) Object.assign(progress, saved);
+  const saved = localStorage.getItem(storeKey);
+  firstVisit = !saved && !localStorage.getItem(tutorialSeenKey);
+  if (saved) Object.assign(progress, JSON.parse(saved));
 } catch {
   // Play still works when browser storage is unavailable.
 }
@@ -3059,10 +3088,122 @@ canvas.addEventListener('keydown', event => {
   }
 });
 
+const tutorialSteps = [
+  {
+    title: 'Look around the tower',
+    instruction: 'Keep the tower standing as you move blocks to the top. Drag empty space to turn the tower, then pinch or use the zoom buttons for a closer look.',
+    keys: 'Focus the tower. Use the arrow keys to pan and + or − to zoom.'
+  },
+  {
+    title: 'Slide one block out',
+    instruction: 'Choose a block below the top three layers. Drag it along its length until it slides free.',
+    keys: 'Press Enter to grip a block, then Enter again to pull. N gives it a nudge.'
+  },
+  {
+    title: 'Lift it to the top',
+    instruction: 'Drag the loose block above the center of the tower. It turns to line up. To see another side while holding it, drag the stack.',
+    keys: 'Press Enter to lift the block into position.'
+  },
+  {
+    title: 'Line it up and drop',
+    instruction: 'Drag the block over an open spot and let go. Click or tap the block once more to drop it. Your move counts when it lands.',
+    keys: 'Use the arrow keys to position the block, then press Enter to drop it.'
+  }
+];
+let tutorialStep = 0;
+
+function drawTutorialDiagram(step) {
+  const diagram = byId('tutorial-diagram');
+  const pen = diagram.getContext('2d');
+  pen.setTransform(2, 0, 0, 2, 0, 0);
+  pen.clearRect(0, 0, 360, 154);
+  const point = (x, y, z) => [172 + (x - z) * 20, 126 + (x + z) * 6.5 - y * 20];
+  function face(corners, color) {
+    pen.beginPath();
+    corners.forEach(([x, y], index) => index ? pen.lineTo(x, y) : pen.moveTo(x, y));
+    pen.closePath();
+    pen.fillStyle = color;
+    pen.fill();
+    pen.strokeStyle = '#654f342c';
+    pen.lineWidth = .65;
+    pen.stroke();
+  }
+  function block(x, y, z, crosswise, highlighted) {
+    const dx = crosswise ? .48 : 1.48, dz = crosswise ? 1.48 : .48;
+    const left = x - dx, right = x + dx, back = z - dz, front = z + dz;
+    const top = y + .64;
+    face([point(left, y, front), point(right, y, front), point(right, top, front), point(left, top, front)], highlighted ? '#58715a' : '#cda77b');
+    face([point(right, y, front), point(right, y, back), point(right, top, back), point(right, top, front)], highlighted ? '#405543' : '#ad855c');
+    face([point(left, top, front), point(right, top, front), point(right, top, back), point(left, top, back)], highlighted ? '#8fa78c' : '#e4c8a1');
+  }
+  function arrow(start, control1, control2, end) {
+    const angle = Math.atan2(end[1] - control2[1], end[0] - control2[0]);
+    pen.beginPath();
+    pen.moveTo(...start);
+    pen.bezierCurveTo(...control1, ...control2, ...end);
+    for (const offset of [-.6, .6]) {
+      pen.moveTo(...end);
+      pen.lineTo(end[0] - 8 * Math.cos(angle + offset), end[1] - 8 * Math.sin(angle + offset));
+    }
+    pen.lineWidth = 2;
+    pen.lineJoin = pen.lineCap = 'round';
+    pen.strokeStyle = '#344535';
+    pen.stroke();
+  }
+  pen.beginPath();
+  pen.ellipse(172, 128, 70, 14, 0, 0, Math.PI * 2);
+  pen.fillStyle = '#55482e0e';
+  pen.fill();
+  for (let row = 0; row < 6; row++) {
+    const crosswise = row % 2 === 1;
+    for (let slot = -1; slot <= 1; slot++) {
+      const moving = row === 2 && slot === 1;
+      if (moving && step >= 2) continue;
+      const slide = moving && step === 1 ? 1.4 : 0;
+      block(crosswise ? slot : slide, row * .65, crosswise ? 0 : slot, crosswise, moving && step === 1);
+    }
+  }
+  if (step === 0) arrow([96, 111], [67, 133], [95, 148], [132, 146]);
+  if (step === 1) arrow([221, 118], [230, 121], [244, 125], [255, 129]);
+  if (step === 2) {
+    block(4.25, 3.5, 0, false, true);
+    arrow([261, 68], [269, 42], [247, 23], [214, 30]);
+  }
+  if (step === 3) {
+    block(0, 4.85, 0, false, true);
+    arrow([225, 15], [225, 23], [225, 31], [225, 40]);
+  }
+}
+
+function renderTutorialStep(index) {
+  tutorialStep = index;
+  const step = tutorialSteps[index];
+  byId('tutorial-progress').textContent = `Step ${index + 1} of ${tutorialSteps.length}`;
+  byId('tutorial-title').textContent = step.title;
+  byId('tutorial-instruction').textContent = step.instruction;
+  byId('tutorial-keys').textContent = step.keys;
+  const back = byId('tutorial-back');
+  if (index === 0 && document.activeElement === back) byId('tutorial-next').focus();
+  back.hidden = index === 0;
+  byId('tutorial-next').textContent = index === tutorialSteps.length - 1 ? 'Finish' : 'Next';
+  drawTutorialDiagram(index);
+}
+
+function openTutorial() {
+  renderTutorialStep(0);
+  openDialog('How to play', '');
+  byId('tutorial-next').focus();
+}
+
 function openDialog(title, content, actions = []) {
   const dialog = byId('dialog');
+  const isTutorial = title === 'How to play';
   dialogFocus = document.activeElement;
-  dialog.className = title === 'How to play' ? 'help-dialog' : '';
+  dialog.className = isTutorial ? 'help-dialog' : '';
+  byId('tutorial').hidden = !isTutorial;
+  byId('close-dialog').setAttribute('aria-label', isTutorial ? 'Skip tutorial' : 'Close dialog');
+  if (isTutorial) dialog.setAttribute('aria-describedby', 'tutorial-progress tutorial-title tutorial-instruction tutorial-keys');
+  else dialog.removeAttribute('aria-describedby');
   byId('dialog-card').className = 'dialog-card';
   byId('dialog-title').textContent = title;
   byId('dialog-copy').innerHTML = content;
@@ -3358,8 +3499,12 @@ document.addEventListener('pointerdown', event => {
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !byId('block-guide-tip').hidden) closeBlockGuide();
 });
-byId('help').addEventListener('click', () => openDialog('How to play',
-  '<ol><li><strong>Pull.</strong> Tap a block below the locked top three layers. Drag along its length to slide it out.</li><li><strong>Place.</strong> Drag the extracted block up to the top and let the game turn it. Drag it into position, let go, then click the block to drop it. The game lines up the blocks automatically.</li><li><strong>Keep going.</strong> The turn advances once the block lands. The tower keeps wobbling and can still fall.</li></ol><p>Drag empty space to orbit. While carrying or placing, you can also drag the stack to orbit. Use the zoom controls or pinch to zoom. With the arena focused, use Enter to act, the arrow keys to pan or place, and N to nudge a gripped block.</p>'));
+byId('help').addEventListener('click', openTutorial);
+byId('tutorial-back').addEventListener('click', () => renderTutorialStep(tutorialStep - 1));
+byId('tutorial-next').addEventListener('click', () => {
+  if (tutorialStep === tutorialSteps.length - 1) closeDialog();
+  else renderTutorialStep(tutorialStep + 1);
+});
 byId('restart').addEventListener('click', () => {
   if (onlineActive() || (game.mode === 'daily' && game.started)) return;
   openDialog('Restart game', '<p>Start over with a fresh tower and reset this run.</p>',
@@ -3380,9 +3525,10 @@ byId('dialog').addEventListener('cancel', event => {
   closeDialog();
 });
 byId('dialog').addEventListener('close', () => {
+  const wasTutorial = byId('dialog').classList.contains('help-dialog');
   byId('dialog').className = '';
   byId('dialog-card').className = 'dialog-card';
-  syncUI();
+  if (!wasTutorial) syncUI();
   dialogFocus?.focus();
 });
 byId('rematch').addEventListener('click', () => {
@@ -3463,6 +3609,11 @@ if (progress.resumeDaily) {
 applySplit(progress.splitRatio);
 resize();
 requestAnimationFrame(tick);
+if (firstVisit) {
+  openTutorial();
+  dialogFocus = canvas;
+  try { localStorage.setItem(tutorialSeenKey, '1'); } catch {}
+}
 </script>
 </body>
 </html>
