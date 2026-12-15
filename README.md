@@ -74,6 +74,7 @@ Server messages: `room.joined`, `room.presence`, `settings.update`, `state.updat
 - `server.js`: Express, WebSockets, room lifecycle, and session proof.
 - `public/index.html`: original game with room controls and snapshot integration.
 - `public/multiplayer.js`: small browser connection/reconnect adapter.
+- `public/wood-samples.js` bundles the CC0 wood sounds for online and offline play. The slide uses a wood-rubbing recording by StarNinjas, and the knocks use Kenney’s wooden impacts. [StarNinjas’ recording](https://opengameart.org/content/saw-or-wood-impact) · [Kenney’s Impact Sounds](https://kenney.nl/assets/impact-sounds)
 - `test/server.test.js`: backend regression tests.
 - `Dockerfile`, `.dockerignore`: optional deployment packaging.
 

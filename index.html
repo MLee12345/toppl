@@ -489,6 +489,7 @@
   </form>
 </dialog>
 <script src="multiplayer.js"></script>
+<script src="wood-samples.js"></script>
 <script>
 'use strict';
 const byId = id => document.getElementById(id);
@@ -671,7 +672,7 @@ let tension = 0, imbalance = 0, swayX = 0, swayZ = 0, swayVX = 0, swayVZ = 0;
 let joints = [], poses = [], contactsDirty = true;
 let frameTime = now(), fallStart = 0, falling = [], dropMotion = null;
 let drawables = [], canvasPointer = null, activePointers = new Map(), pinchSpan = 0, pinchCenter = null;
-let audio, pulling = null, lastCountdown = null, lastPullSampleAt = 0;
+let pulling = null, lastCountdown = null, lastPullSampleAt = 0;
 let dialogFocus = null, lastDailySave = 0;
 let dailyRecording = null, playback = null, recordingDatabase;
 let online = { socket: null, room: null, playerId: '', roomCode: '', name: '', connecting: false, applyingRemote: false, awaitingTurn: false, rematchReady: false, turnAdvanceTimer: null, scene: null, previousScene: null, sceneReceivedAt: 0, pendingStateAt: 0, timerEndsAt: null };
@@ -919,6 +920,28 @@ function applyOnlineRoom(room) {
   return true;
 }
 
+function playRemoteBlockSounds(state) {
+  if (!Array.isArray(state?.tower) || progress.muted) return;
+  if (state.moves > game.moves) {
+    impactSound(.65);
+  } else if (state.phase === 'carry' && game.phase === 'pull') {
+    releaseSound();
+  } else if (state.phase === 'place' && game.phase === 'carry') {
+    playWood('tap', .25);
+  } else if (state.phase === 'fall' && game.phase !== 'fall') {
+    collapseSound(state.physics?.falling || []);
+  } else if (state.phase === 'pull' && state.pullState?.selected) {
+    const { row, slot } = state.pullState.selected;
+    const from = selected?.row === row && selected.slot === slot ? slide : 0;
+    const distance = Math.abs(state.pullState.slide - from);
+    const block = state.tower[row]?.slots?.[slot];
+    if (block && distance) {
+      const seconds = clamp((now() - online.sceneReceivedAt) / 1000, .02, .2);
+      scrapeSound(distance / seconds, blockKineticFriction(block) / WOOD_KINETIC_FRICTION, .11);
+    }
+  }
+}
+
 function applyOnlineState(state) {
   if (!state?.tower || !onlineActive()) return;
   const justTimedOut = Boolean(state.timedOutPlayerId && !game.timedOutPlayerId);
@@ -991,10 +1014,12 @@ function handleOnlineMessage(message) {
   } else if (message.type === 'state.update' || message.type === 'game.reset' || message.type === 'game.rematch') {
     applyOnlineRoom(message.room);
     if (message.type === 'game.reset' || message.type === 'game.rematch') {
+      stopWoodSounds();
       online.awaitingTurn = false;
       online.rematchReady = false;
     }
     if (message.playerId !== online.playerId || message.type === 'game.reset' || message.type === 'game.rematch') {
+      if (message.type === 'state.update' && message.action !== 'init') playRemoteBlockSounds(message.state);
       applyOnlineState(message.state);
       if (message.type === 'game.rematch' && message.playerId === online.playerId) canvas.focus({ preventScroll: true });
     }
@@ -1027,6 +1052,7 @@ for (const type of ['connection.closed', 'connection.error']) {
 async function enterOnlineRoom(name, code = '') {
   online.name = String(name || '').trim().slice(0, 24);
   if (!online.name) throw new Error('Enter a name or roll the dice for one.');
+  audioContext();
   progress.onlineName = online.name;
   persist();
   start('online');
@@ -1180,6 +1206,7 @@ function completedTowerBlocks() {
 }
 
 function start(mode, players = 1, restore = null) {
+  stopWoodSounds();
   const date = day();
   const towerSeed = mode === 'daily' ? RESET_TOWER_SEED : randomTowerSeed();
   game = restore || {
@@ -1345,82 +1372,116 @@ function updateSound() {
   paintIcon(icon);
 }
 
+let audio;
+let slidingVoice;
+const woodBuffers = new Map();
+const playingSounds = new Set();
+
 function audioContext() {
   if (progress.muted || !window.AudioContext) return null;
   try {
-    audio ||= new AudioContext();
-    if (audio.state === 'suspended') audio.resume().catch(() => {});
+    audio ||= new AudioContext({ latencyHint: 'interactive' });
+    if (audio.state === 'suspended' || audio.state === 'interrupted') audio.resume().catch(() => {});
     return audio;
   } catch { return null; }
 }
 
-function tone(frequency, duration = .13, type = 'sine', volume = .06) {
+function woodVoice(name, volume, rate) {
+  if (typeof woodSamples === 'undefined') return null;
+  const context = audioContext();
+  if (!context) return null;
+  let buffer = woodBuffers.get(name);
+  if (!buffer) {
+    const bytes = Uint8Array.from(atob(woodSamples[name]), char => char.charCodeAt(0));
+    const pcm = new DataView(bytes.buffer);
+    buffer = context.createBuffer(1, bytes.length / 2, 24000);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = pcm.getInt16(i * 2, true) / 32768;
+    woodBuffers.set(name, buffer);
+  }
+  const source = context.createBufferSource();
+  const gain = context.createGain();
+  source.buffer = buffer;
+  source.playbackRate.value = rate;
+  gain.gain.value = volume;
+  source.connect(gain).connect(context.destination);
+  playingSounds.add(source);
+  source.onended = () => {
+    playingSounds.delete(source);
+    source.disconnect();
+    gain.disconnect();
+  };
+  return { source, gain };
+}
+
+function playWood(name, volume, rate = 1, delay = 0) {
+  const voice = woodVoice(name, volume, rate * (.94 + Math.random() * .12));
+  if (voice) voice.source.start(audio.currentTime + delay);
+}
+
+function stopWoodSounds() {
+  for (const source of playingSounds) source.stop();
+  slidingVoice = null;
+}
+
+function stopScrape() {
+  if (!slidingVoice) return;
+  const time = audio.currentTime;
+  slidingVoice.gain.gain.cancelScheduledValues(time);
+  slidingVoice.gain.gain.setTargetAtTime(0, time, .006);
+  slidingVoice.source.stop(time + .025);
+  slidingVoice = null;
+}
+
+function scrapeSound(speed, friction, hold = .055) {
+  if (!Number.isFinite(speed) || speed <= 0 || progress.muted) return;
   const context = audioContext();
   if (!context) return;
-  try {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    const start = context.currentTime;
-    oscillator.type = type;
-    oscillator.frequency.setValueAtTime(frequency, start);
-    oscillator.frequency.exponentialRampToValueAtTime(Math.max(35, frequency * .57), start + duration);
-    gain.gain.setValueAtTime(.001, start);
-    gain.gain.exponentialRampToValueAtTime(volume, start + .012);
-    gain.gain.exponentialRampToValueAtTime(.001, start + duration);
-    oscillator.connect(gain).connect(context.destination);
-    oscillator.start(start);
-    oscillator.stop(start + duration + .015);
-  } catch {}
+  const time = context.currentTime;
+  if (!slidingVoice || time >= slidingVoice.endsAt) {
+    slidingVoice = woodVoice('slide', 0, 1);
+    if (!slidingVoice) return;
+    slidingVoice.source.loop = true;
+    slidingVoice.source.start(time, Math.random() * slidingVoice.source.buffer.duration);
+  }
+  const motion = clamp(speed / 5, 0, 1);
+  const volume = clamp((.09 + .27 * motion) * friction, .06, .48);
+  const gain = slidingVoice.gain.gain;
+  slidingVoice.source.playbackRate.setTargetAtTime(.64 + .68 * motion, time, .02);
+  gain.cancelScheduledValues(time);
+  gain.setTargetAtTime(volume, time, .009);
+  // Movement renews this envelope. Holding the block still lets the rub die away.
+  gain.setTargetAtTime(0, time + hold, .015);
+  slidingVoice.endsAt = time + hold + .065;
+  slidingVoice.source.stop(slidingVoice.endsAt);
 }
 
-// Short filtered noise gives wood a transient and a little scrape texture;
-// pure oscillator beeps make impacts feel synthetic even when their pitch is
-// correct. The buffer is generated locally, so no asset or network request
-// is needed and every interaction remains responsive offline.
-function noiseBurst(duration = .12, volume = .08, cutoff = 1100, highpass = 90) {
-  const context = audioContext();
-  if (!context) return;
-  try {
-    const length = Math.max(1, Math.floor(context.sampleRate * duration));
-    const buffer = context.createBuffer(1, length, context.sampleRate);
-    const data = buffer.getChannelData(0);
-    let previous = 0;
-    for (let index = 0; index < length; index++) {
-      const white = Math.random() * 2 - 1;
-      previous = previous * .72 + white * .28;
-      data[index] = previous;
-    }
-    const source = context.createBufferSource();
-    const lowpass = context.createBiquadFilter();
-    const highpassFilter = context.createBiquadFilter();
-    const gain = context.createGain();
-    const start = context.currentTime;
-    source.buffer = buffer;
-    lowpass.type = 'lowpass';
-    lowpass.frequency.setValueAtTime(cutoff, start);
-    highpassFilter.type = 'highpass';
-    highpassFilter.frequency.setValueAtTime(highpass, start);
-    gain.gain.setValueAtTime(Math.max(.001, volume), start);
-    gain.gain.exponentialRampToValueAtTime(.001, start + duration);
-    source.connect(highpassFilter).connect(lowpass).connect(gain).connect(context.destination);
-    source.start(start);
-    source.stop(start + duration + .015);
-  } catch {}
+function releaseSound() {
+  stopScrape();
+  playWood('release', .47);
 }
 
-function impactSound(energy = .5) {
-  const strength = clamp(energy, .08, 1.35);
-  noiseBurst(.09 + strength * .06, .035 + strength * .06, 800 + strength * 900, 70);
-  tone(92 + strength * 28, .18 + strength * .08, 'triangle', .025 + strength * .035);
+function impactSound(energy) {
+  const strength = clamp(energy, 0, 1);
+  playWood(strength > .82 ? 'heavy' : 'knock', .38 + strength * .42);
 }
 
-let lastScrapeSound = 0;
-function scrapeSound(distance, resistance) {
-  const time = now();
-  if (Math.abs(distance) < .018 || time - lastScrapeSound < 58) return;
-  lastScrapeSound = time;
-  const energy = clamp(Math.abs(distance) * (1 + resistance * .32), .02, .35);
-  noiseBurst(.045 + energy * .06, .012 + energy * .045, 1500 + resistance * 260, 180);
+function collapseSound(blocks) {
+  stopScrape();
+  // Blocks on one layer reach the table together. Mix their contact as one
+  // clatter so a tall tower stays within the same volume range as a small one.
+  const contacts = new Map();
+  for (const block of blocks) {
+    if (!(block.floorY > .01)) continue;
+    const hitTime = (block.delay || 0) + Math.sqrt(2 * block.floorY / GRAVITY);
+    if (hitTime > 1.45) continue;
+    const group = Math.round(hitTime / .055);
+    if (!contacts.has(group)) contacts.set(group, hitTime);
+  }
+  playWood('tap', .27);
+  for (const time of contacts.values()) {
+    playWood(time > .75 ? 'heavy' : 'knock', .22 + time * .15, .84 + Math.random() * .24, time);
+  }
 }
 
 function syncUI() {
@@ -1487,7 +1548,7 @@ function grab(row, slot) {
   slide = 0;
   lastPullSampleAt = now();
   contactsDirty = true;
-  tone(410, .1);
+  playWood('tap', .15);
   syncUI();
   saveDaily();
   return true;
@@ -1547,7 +1608,7 @@ function pullBlock(delta) {
     const kick = clamp(advance * (1.96 + overlap * .60) * inertiaRelief, -.92, .92) / inertia;
     const across = Math.abs(kick) * (slot - 1) * .28;
     disturbTower(row + 1, alongX ? kick : across, alongX ? across : kick);
-    scrapeSound(advance, friction);
+    scrapeSound(pullSpeed, friction);
     tension += (Math.max(0, Math.abs(advance) - .12) * .24 + Math.abs(advance) * .046) * inertiaRelief;
   } else {
     // Any stored pull stress belongs to the tower only while the block is
@@ -1573,7 +1634,6 @@ function nudge() {
   selected.nudges++;
   tension += .045;
   pullBlock((Math.sign(slide) || 1) * .19);
-  tone(240, .08, 'triangle');
   navigator.vibrate?.(15);
 }
 
@@ -1599,7 +1659,7 @@ function extract() {
   selected = null;
   pulling = null;
   slide = 0;
-  tone(640, .16, 'triangle');
+  releaseSound();
   navigator.vibrate?.(18);
   syncUI();
   saveDaily();
@@ -1685,6 +1745,7 @@ function dockBlock() {
   docking = { from: carriedBlock(), start: now() };
   carry = null;
   game.phase = 'place';
+  playWood('tap', .25);
   syncUI();
   saveDaily();
   pushOnlineState('dock');
@@ -1748,7 +1809,6 @@ function finishTurn() {
   dropMotion = null;
   syncUI();
   saveDaily();
-  tone(500, .15, 'sine', .045);
   pushOnlineState('move', { advance: true });
 }
 
@@ -2640,8 +2700,7 @@ function collapse(time, balance, blocks) {
   }
   carry = null;
   docking = null;
-  noiseBurst(.65, .11, 520, 38);
-  tone(62, .72, 'sawtooth', .12);
+  collapseSound(falling);
   navigator.vibrate?.([45, 30, 80]);
   syncUI();
   completeDay();
@@ -3376,7 +3435,8 @@ byId('sound').addEventListener('click', () => {
   progress.muted = !progress.muted;
   updateSound();
   persist();
-  tone(500, .1);
+  if (progress.muted) stopWoodSounds();
+  else playWood('tap', .32);
 });
 byId('chat-form').addEventListener('submit', event => {
   event.preventDefault();
